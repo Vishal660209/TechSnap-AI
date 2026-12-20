@@ -5,7 +5,7 @@ keeps it easy to replace with Redis/Postgres in production without changing the
 API contract.
 """
 from __future__ import annotations
-from support.context_builder import build_contextual_query
+from support.context_builder import build_contextual_query, normalize_support_query
 
 from support.frustration import detect_frustration
 from collections import Counter
@@ -162,6 +162,7 @@ class SupportService:
                     )
                 )
             escalation_reason = self._should_escalate(conversation, message)
+            origin = "handoff"
             if escalation_reason:
                 self._escalate(conversation, escalation_reason)
                 answer = self._escalation_message(conversation)
@@ -178,10 +179,13 @@ class SupportService:
                 next_action = self._next_action(result, conversation.tried_steps)
 
                 if not grounded:
-                    self._escalate(conversation, "The approved knowledge base did not provide a reliable answer.")
+                    reason = ("AI provider unavailable." if result.get("answer_origin") == "provider_unavailable"
+                              else "The approved knowledge base did not provide a reliable answer.")
+                    self._escalate(conversation, reason)
                     answer = self._escalation_message(conversation)
                     next_action = "A human specialist will review the handoff summary and continue from the steps already attempted."
                 else:
+                    origin = result.get("answer_origin", "unknown")
                     conversation.status = "needs_user" if "?" in answer else "in_progress"
 
             conversation.last_confidence = confidence
@@ -189,7 +193,7 @@ class SupportService:
             self._refresh_summary(conversation, next_action)
             conversation.updated_at = _now()
             self._conversations.save(conversation)
-            return self._reply(conversation, answer, sources, grounded, next_action)
+            return self._reply(conversation, answer, sources, grounded, next_action, origin)
 
     def escalate(self, conversation_id: str, reason: str | None = None) -> dict[str, Any] | None:
         with self._lock:
@@ -603,7 +607,7 @@ class SupportService:
             ],
 
             "login": [
-                "login", "log in", "sign in",
+                "login", "log in", "sign in", "sign-in", "signin",
                 "sign into", "password",
                 "account recovery"
             ],
@@ -645,7 +649,7 @@ class SupportService:
         }
 
         user_messages = [
-            item.content.casefold()
+            normalize_support_query(item.content).casefold()
             for item in conversation.messages
             if item.role == "user"
         ]
@@ -803,10 +807,12 @@ class SupportService:
         sources: list[dict[str, Any]],
         grounded: bool,
         next_action: str,
+        answer_origin: str = "handoff",
     ) -> dict[str, Any]:
         payload = self._serialize(conversation)
         payload.update({
             "answer": answer,
+            "answer_origin": answer_origin,
             "sources": sources,
             "grounded": grounded,
             "confidence": conversation.last_confidence,

@@ -2,6 +2,7 @@
 import os
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 
 load_dotenv()
 
@@ -22,7 +23,15 @@ def generate_answer(prompt: str) -> str:
         raise RuntimeError("GEMINI_API_KEY is not configured")
 
     if client is None:
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=10000,
+                retry_options=types.HttpRetryOptions(
+                    attempts=2, initial_delay=0.5, max_delay=1.0
+                ),
+            ),
+        )
 
     response = client.models.generate_content(
         model=MODEL_NAME,

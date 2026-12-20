@@ -167,6 +167,7 @@ def ask_question(request: AskRequest):
 
         return {
             "answer": result["answer"],
+            "answer_origin": result.get("answer_origin", "no_match"),
             "sources": result["sources"],
             "response_time_ms": round(elapsed_time, 2),
             "confidence": result.get("confidence", 0.0),

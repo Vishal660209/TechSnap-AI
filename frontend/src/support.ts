@@ -1,7 +1,7 @@
 export type Entry = {role:'user'|'assistant'|'agent'|'system',content:string,timestamp:string}
 export type Source = {file:string, source_number:number}
 export type Ticket = {ticket_id:string,conversation_id:string,reason:string,handoff_summary:string,status:string,created_at:string,assigned_agent?:string,issue_category?:string}
-export type Chat = {id:string,permit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>}
+export type Chat = {id:string,permit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>,answer_origin?:string,origins?:Record<number,string>}
 export type Metrics = {total_conversations:number,active_tickets:number,ai_resolution_rate:number,escalation_rate:number,category_distribution:Record<string,number>,knowledge_gap_count:number}
 export const live = import.meta.env.VITE_SUPPORT_MODE === 'live'
 const storeKey = 'techsnap:v1:' + (live?'live':'sample')
@@ -12,7 +12,10 @@ export function keep(chat:Chat) {
   const all = read(), existing = all.find(x=>x.id===chat.id)
   const refs = {...existing?.refs}
   if(chat.sources?.length && !chat.escalation) refs[chat.messages.length-1]=chat.sources
-  const merged = {...chat,permit:chat.permit||existing?.permit,refs}
+  const origins = {...existing?.origins}
+  const last=chat.messages.length-1
+  if(chat.answer_origin && chat.messages[last]?.role==='assistant') origins[last]=chat.answer_origin
+  const merged = {...chat,permit:chat.permit||existing?.permit,refs,origins}
   localStorage.setItem(storeKey,JSON.stringify([merged,...all.filter(x=>x.id!==chat.id)]
     .sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at))))
   return merged

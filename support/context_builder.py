@@ -1,6 +1,25 @@
 import re
 
 
+# Match only a whole, simple sign-in complaint. Keep details, explicit
+# handoffs, sensitive requests and longer multi-issue questions intact.
+_SIGN_IN_PROBLEM = re.compile(
+    r"(?:(?:hi+|hey|hello)(?:\s+there)?[,\s!.]+)?"
+    r"(?:i\s*)?(?:can\s*(?:not|['’]?\s*t)|cna\s*['’]?\s*t|"
+    r"(?:am\s+)?(?:unable|not able)\s+to|having trouble)\s*"
+    r"(?:log(?:ging)?|sign(?:ing)?)\s*in"
+    r"(?:\s*(?:to|into)\s+(?:my\s+)?(?:techsnap\s+)?(?:student\s+)?account)?"
+    r"[.!?]*", re.I
+)
+SIGN_IN_QUERY = "I cannot log in to my student account."
+
+
+def normalize_support_query(message: str) -> str:
+    if _SIGN_IN_PROBLEM.fullmatch(" ".join(message.split())):
+        return SIGN_IN_QUERY
+    return message
+
+
 FOLLOW_UP_PATTERNS = [
     r"\bit\b",
     r"\bits\b",

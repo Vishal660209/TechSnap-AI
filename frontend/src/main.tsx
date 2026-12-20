@@ -101,6 +101,10 @@ function App(){
    <section className="panel chat">
     <div className="row chatTitle"><h2>{label(c.issue_category)}</h2><Badge c={c}/></div>
     <Transcript c={c} staff={staff}/>
+    {!staff&&c.escalation&&c.status!=='resolved'&&<div className="handoffBar">
+      <Headset size={18}/><span>Snappie is paused while a person handles this ticket.</span>
+      <button disabled={busy} onClick={()=>go('home')}>New AI chat <ArrowUpRight size={15}/></button>
+    </div>}
     {c.status==='resolved'?<p className="notice">This conversation is resolved.</p>:staff&&!ticket?.assigned_agent?
       <button className="primary wide" disabled={busy} onClick={()=>staffAction('claim')}>Assign to me</button>:
       <Composer key={c.id} agent={staff} human={!!c.escalation} previous={c.tried_steps} busy={busy} post={(message,tried_steps)=>staff?staffAction('answer',{message}):studentAction('send',{message,tried_steps})}/>}

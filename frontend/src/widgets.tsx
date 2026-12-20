@@ -86,14 +86,18 @@ export function Transcript({c,staff=false}:{c:Chat,staff?:boolean}){
   return <div role="log" aria-label="Conversation" className="transcript" ref={ref}>
     {c.messages.map((m,i)=>{
       const mine=m.role===(staff?'agent':'user')
+      const origin=c.origins?.[i]
+      const name=origin==='gemini'?'Snappie · Gemini':origin==='guide'?'Support guide':origin==='handoff'?'Human handoff':live?'Snappie AI':'Snappie · Demo'
       const sources=c.refs?.[i]||[]
       const cited=sources.filter(s=>!live||m.content.includes('[Source '+s.source_number+']'))
       return <div key={i} className={'msg '+(mine?'mine ':'')+m.role}>
-        <div className="by">{m.role==='assistant'?<><img src="/snappie.svg" alt=""/>Snappie AI</>:m.role==='agent'?<><BadgeCheck/>Support agent</>:m.role==='system'?'Update':staff?'Student':'You'} <time>{date(m.timestamp)}</time></div>
+        <div className="by">{m.role==='assistant'?<><img src="/snappie.svg" alt=""/>{name}</>:m.role==='agent'?<><BadgeCheck/>Support agent</>:m.role==='system'?'Update':staff?'Student':'You'} <time>{date(m.timestamp)}</time></div>
         <div className="copy">{m.content.split(/(\*\*[^*]+\*\*)/g).map((v,k)=>v.startsWith('**')?<strong key={k}>{v.slice(2,-2)}</strong>:v)}</div>
         {cited.map(s=><button key={s.source_number} className="source" onClick={()=>setSource(s.file)}><BookOpen/>Source {s.source_number} · {label(s.file.replace(/^demo_|\.txt$/g,''))}</button>)}
       </div>
     })}
+    {!staff&&c.escalation&&c.status!=='resolved'&&c.messages.at(-1)?.role==='user'&&
+      <div role="status" className="sentToAgent" key={c.messages.length}><Check size={15}/>Message added to {c.escalation.ticket_id}. Your agent can reply here.</div>}
     {source&&<Modal title={topic?.[1]||'Source'} close={()=>setSource('')}><p>{source}</p><p>{topic?'Related steps from the sample guide.':'This source was returned by the support service.'}</p>{topic?.slice(3).map(s=><p key={s}>{s}</p>)}</Modal>}
   </div>
 }
