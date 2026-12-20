@@ -1,0 +1,11 @@
+import {readFileSync,writeFileSync} from 'node:fs'
+const read=path=>readFileSync('dist/'+path,'utf8')
+const embed=(path,type)=>'data:'+type+';base64,'+readFileSync('dist/'+path).toString('base64')
+let html=read('index.html')
+const js=read(html.match(/src="\/([^"]+\.js)"/)[1])
+if(js.includes('/api/portal'))throw Error('Build in demo mode before exporting.')
+const css=read(html.match(/href="\/([^"]+\.css)"/)[1]).replace(/url\(\/([^)]+\.woff2)\)/g,(_,p)=>'url('+embed(p,'font/woff2')+')')
+html=html.replace(/<script[^>]+><\/script>/,'').replace(/<link rel="stylesheet"[^>]*>/,()=>'<style>'+css+'</style>')
+html=html.replace('</body>',()=>'<script type="module">'+js.replaceAll('</script','<\\/script')+'</script></body>')
+for(const p of ['mark.svg','snappie.svg'])html=html.replaceAll('/'+p,embed(p,'image/svg+xml'))
+writeFileSync('TechSnap-demo.html',html)

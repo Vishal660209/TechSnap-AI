@@ -1,0 +1,30 @@
+<svg viewBox="0 0 244 210" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <radialGradient id="fur" cx=".33" cy=".13" r=".92"><stop stop-color="#edd7ff"/><stop offset=".25" stop-color="#ca9fff"/><stop offset=".61" stop-color="#a16af3"/><stop offset=".89" stop-color="#7244c2"/><stop offset="1" stop-color="#d594ff"/></radialGradient>
+ <radialGradient id="face" cx=".52" cy=".42" r=".56"><stop stop-color="#281551"/><stop offset=".66" stop-color="#1d0c38"/><stop offset="1" stop-color="#100524"/></radialGradient>
+ <linearGradient id="ear" x2=".3" y2="1"><stop stop-color="#5a209e"/><stop offset="1" stop-color="#ed91ff"/></linearGradient>
+ <linearGradient id="glow" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".65" stop-color="#f3ebff"/><stop offset="1" stop-color="#d7adff"/></linearGradient>
+ <linearGradient id="metal" x1="0" y1="0" x2="1" y2=".2"><stop stop-color="#130c29"/><stop offset=".32" stop-color="#604d87"/><stop offset=".58" stop-color="#241634"/><stop offset="1" stop-color="#110926"/></linearGradient>
+ <linearGradient id="pink" x2="0" y2="1"><stop stop-color="#ffbae7"/><stop offset=".4" stop-color="#fe55c4"/><stop offset="1" stop-color="#b00987"/></linearGradient>
+ <g id="catEar"><path d="M40 89Q27 2 48 10Q78 15 100 48Z" fill="url(#fur)" stroke="#f1c2ff" stroke-width="2"/><path d="M49 69Q39 17 50 22Q74 27 85 46Z" fill="url(#ear)"/></g>
+ <g id="cup"><rect x="14" y="85" width="31" height="58" rx="14" fill="url(#metal)" stroke="#7659b0" stroke-width="2"/><rect x="10" y="93" width="15" height="42" rx="7" fill="url(#pink)"/><rect x="15" y="101" width="3" height="20" rx="1.5" fill="#ffdffc"/></g>
+ <g id="eye"><ellipse rx="8.8" ry="15" fill="url(#glow)"/><ellipse cx="-1" cy="-7" rx="4.5" ry="5" fill="white"/></g>
+ <g id="paw"><path d="M-26 2C-23-25 21-30 26 1C29 28-28 27-26 2Z" fill="url(#fur)" stroke="#c49cff" stroke-width="1.5"/><path d="M-10 14Q-13 9-10 4M6 15Q3 10 7 4" stroke="#8a4cc6" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/></g>
+</defs>
+<path d="M63 201Q60 134 120 132T183 201" fill="url(#fur)"/>
+<g transform="rotate(7 122 105)">
+ <path d="M26 102 C28-14 219-13 219 106" stroke="#947abd" stroke-width="16"/><path d="M26 105 C28-9 218-9 219 106" stroke="url(#metal)" stroke-width="14"/>
+ <use href="#catEar"/><use href="#catEar" transform="translate(244) scale(-1 1)"/>
+ <path d="M29 109Q32 33 121 30Q211 28 215 105Q222 171 123 176Q23 179 29 109Z" fill="url(#fur)" stroke="#b78aff" stroke-width="2"/>
+ <path d="M99 44Q96 22 84 22Q104 12 119 32Q114 17 109 15Q134 9 142 44Z" fill="#c99afa"/>
+ <path d="M40 106Q43 57 116 58Q187 53 197 103Q203 155 121 158Q32 166 40 106Z" fill="url(#face)" stroke="#d398ff" stroke-width="3"/>
+ <path d="M58 86Q87 57 151 67" stroke="#7c57bb" stroke-width="3" opacity=".38" stroke-linecap="round"/>
+ <use href="#eye" x="83" y="105"/><use href="#eye" x="149" y="105"/>
+ <path d="M104 123Q117 140 129 123" stroke="#ffdafa" stroke-width="4.5" stroke-linecap="round"/>
+ <g fill="#ff74c3"><ellipse cx="64" cy="125" rx="10" ry="4" opacity=".8"/><ellipse cx="168" cy="125" rx="10" ry="4" opacity=".8"/></g>
+ <use href="#cup"/><use href="#cup" transform="translate(244) scale(-1 1)"/>
+ <path d="M216 134Q213 168 175 160" stroke="#2a1739" stroke-width="6" stroke-linecap="round"/>
+ <rect width="28" height="14" x="151" y="152" rx="7" fill="url(#metal)" stroke="#b187e8"/><circle cx="158" cy="159" r="2.4" fill="#ff69d5"/>
+</g>
+<use href="#paw" x="62" y="190"/><use href="#paw" x="181" y="190"/>
+</svg>

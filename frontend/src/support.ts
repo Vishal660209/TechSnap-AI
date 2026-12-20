@@ -1,0 +1,117 @@
+export type Entry = {role:'user'|'assistant'|'agent'|'system',content:string,timestamp:string}
+export type Source = {file:string, source_number:number}
+export type Ticket = {ticket_id:string,conversation_id:string,reason:string,handoff_summary:string,status:string,created_at:string,assigned_agent?:string,issue_category?:string}
+export type Chat = {id:string,permit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>}
+export type Metrics = {total_conversations:number,active_tickets:number,ai_resolution_rate:number,escalation_rate:number,category_distribution:Record<string,number>,knowledge_gap_count:number}
+export const live = import.meta.env.VITE_SUPPORT_MODE === 'live'
+const storeKey = 'techsnap:v1:' + (live?'live':'sample')
+export const read = ():Chat[] => {
+  try {return JSON.parse(localStorage.getItem(storeKey)||'[]')} catch {return []}
+}
+export function keep(chat:Chat) {
+  const all = read(), existing = all.find(x=>x.id===chat.id)
+  const refs = {...existing?.refs}
+  if(chat.sources?.length && !chat.escalation) refs[chat.messages.length-1]=chat.sources
+  const merged = {...chat,permit:chat.permit||existing?.permit,refs}
+  localStorage.setItem(storeKey,JSON.stringify([merged,...all.filter(x=>x.id!==chat.id)]
+    .sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at))))
+  return merged
+}
+export function forgetLocal(){localStorage.removeItem(storeKey)}
+export const label=(v:string)=>v.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase())
+export const title=(c:Chat)=>c.messages.find(m=>m.role==='user')?.content||'Support request'
+export const status=(c:Chat)=>c.status==='resolved'?'Resolved':c.escalation?(c.status==='needs_user'?'Agent replied':'Waiting for agent'):'In progress'
+export const topics = [
+  ['course_access','Course access','I can’t find a course I enrolled in.','Check that you’re signed in with the account you used to enrol.','Open your enrolled courses and check for the course title.'],
+  ['certificate','Certificates','Where is my completion certificate?','Check your course progress for any incomplete lessons.','Check that the required assessments show as complete.'],
+  ['payment','Payments & refunds','I need help with a payment or refund.','An agent can verify your transaction. Please don’t share any card numbers, PINs or OTPs.'],
+  ['video_playback','Video playback','My lecture keeps buffering.','Try lowering the video quality in the player.','Try another browser.','Check whether other videos play on the same connection.','Temporarily disable browser extensions that affect playback.'],
+  ['assignment','Assignments','I can’t upload my assignment.','Check the file format listed on the assignment page.','Compare your file size with the limit shown on that page.'],
+  ['login','Account & login','I can’t sign in to my account.','Try the same sign-in method you used to register.','Check that you are using your registered email address.'],
+  ['progress','Learning progress','My completed lessons show as incomplete.','Refresh the course page to reload your progress.','Check that you are using the same account as before.'],
+  ['quiz','Quizzes','My quiz submission failed.','Check the assessment instructions before retrying. Save a copy of the error message.'],
+  ['internship','Internships','Where can I check my internship application?','Check the application dashboard for the submission status.','Look for a confirmation in your registered email.'],
+  ['refund','Refund status','Can a person review my refund request?','A support agent can check your request.']
+]
+const patterns = [/course|enrol/i,/certificate|certification/i,/payment|charged|deducted|paid/i,/lecture|buffer|playback|video|freez/i,/assignment|upload/i,/sign.in|log.?in|account/i,/progress|incomplete|completed lesson/i,/quiz|assessment/i,/internship/i,/refund/i]
+export const attempts = [
+  ['Cleared browser cache', /clear(?:ed|ing).*cache/i],
+  ['Switched browsers', /(?:tried|switched|another|different|changed).*browser|tried (chrome|safari|firefox)/i],
+  ['Lowered video quality', /(?:lower|chang|reduc|turn.*down).*quality/i],
+  ['Checked internet connection', /check.*(connection|internet|network)/i],
+  ['Disabled browser extensions', /disabl.*extension/i],
+  ['Signed out and back in', /signed out|logged out/i],
+  ['Refreshed the page', /refreshed|reloaded/i],
+  ['Checked lesson progress', /checked.*progress/i],
+  ['Checked assessment status', /checked.*assessment/i]
+] as const
+const clock = ()=>new Date().toISOString()
+const ids = ()=>crypto.randomUUID()
+function sample(op:string,id:string,data:any){
+  const chats=read(), tickets=chats.flatMap(c=>c.escalation?[c.escalation]:[])
+  if(op==='tickets') return {tickets}
+  if(op==='insights'){
+    const category_distribution:Record<string,number>={}
+    for(const c of chats) category_distribution[c.issue_category]=(category_distribution[c.issue_category]||0)+1
+    const rate=(n:number)=>Math.round(n*100/(chats.length||1))
+    return {category_distribution,total_conversations:chats.length,active_tickets:tickets.filter(t=>t.status!=='resolved').length,
+      ai_resolution_rate:rate(chats.filter(c=>!c.escalation&&c.status==='resolved').length),escalation_rate:rate(tickets.length),
+      knowledge_gap_count:tickets.filter(t=>t.reason==='No matching guide').length}
+  }
+  const c:Chat|undefined = op==='new'?{id:ids(),messages:[],status:'in_progress',tried_steps:[],updated_at:clock(),issue_category:'general',summary:''}:
+    chats.find(x=>x.id===id||x.escalation?.ticket_id===id)
+  if(!c) throw Error('This chat is no longer available.')
+  const t=c.escalation
+  if(op==='get')return c
+  if(op==='detail') return {ticket:t,conversation:c}
+  if(c.status==='resolved')throw Error('This conversation has been resolved.')
+  const add=(role:Entry['role'],content:string)=>c.messages.push({role,content,timestamp:clock()})
+  c.updated_at=clock()
+  c.sources=[]
+  if(op==='close'||op==='resolve'){
+    c.status='resolved'
+    if(t)t.status='resolved'
+    add('system',data.resolution_note||'Marked as resolved.')
+  }else if(op==='claim'&&t){
+    t.status='in_progress'; t.assigned_agent='agent_001'
+  }else if(op==='answer'&&t){
+    add('agent',data.message); c.status='needs_user'
+  }else{
+    const text:string=data.message||''
+    const prev=c.messages.at(-1)
+    if(text)add('user',text)
+    const detected=attempts.filter(([,r])=>r.test(text)&&!/haven't|have not|never/i.test(text)).map(a=>a[0])
+    const steps=[...c.tried_steps,...(data.tried_steps||[]),...detected]
+    if(prev?.role==='assistant'&&/didn.t work|tried that|still (not|doesn|fail)|already did/i.test(text))
+      steps.push(prev.content.split('\n').at(-1)!)
+    c.tried_steps=[...new Set<string>(steps)]
+    const match=[9,2,1,8,4,7,3,6,5,0].find(i=>patterns[i].test(text))
+    if(match!==undefined&&!t)c.issue_category=topics[match][0]
+    const topic=topics.find(x=>x[0]===c.issue_category)
+    const skip:Record<string,string[]>={video_playback:['Lowered video quality','Switched browsers','Checked internet connection','Disabled browser extensions'],certificate:['Checked lesson progress','Checked assessment status'],progress:['Refreshed the page']}
+    const next=topic?.slice(3).find((s,i)=>!c.tried_steps.includes(s)&&!c.tried_steps.includes(skip[c.issue_category]?.[i]))
+    c.summary=title(c)+' · Already tried: '+(c.tried_steps.join(', ')||'None recorded')
+    const reason=op==='escalate'||/human|agent|representative/i.test(text)?'Student requested human support':
+      /frustrated|nothing works|fed up/i.test(text)||c.tried_steps.length>=3?'Unresolved after troubleshooting':
+      !topic?'No matching guide':['payment','refund'].includes(c.issue_category)?'Account verification needed':!next?'Guide exhausted':''
+    if(t){c.status='escalated';t.handoff_summary=c.summary}
+    else if(reason){
+      c.status='escalated'
+      c.escalation={ticket_id:'TS-'+ids().slice(0,8).toUpperCase(),status:'open',issue_category:c.issue_category,conversation_id:c.id,created_at:clock(),handoff_summary:c.summary,reason}
+      add('assistant',(c.tried_steps.length?'I’m sorry this is still happening. I’ve included your earlier steps in the handoff. ':!topic?'I couldn’t verify an answer in the available guides. ':'')+'I’ve opened a ticket. An agent can reply here.')
+    }else{
+      add('assistant',(c.tried_steps.length?'Thanks for trying that. Here’s another step.\n':'')+next)
+      c.sources=[{file:'demo_'+c.issue_category+'.txt',source_number:1}]
+    }
+  }
+  keep(c)
+  return t&&['claim','answer','close'].includes(op)?{ticket:t,conversation:c}:c
+}
+export async function call(op:string,id='',data:Record<string,unknown>={},pass=''):Promise<any>{
+  if(!live)return sample(op,id,data)
+  const response=await fetch('/api/portal',{method:'POST',headers:{'Content-Type':'application/json','X-Portal-Pass':pass},
+    body:JSON.stringify({op,id,data,permit:read().find(c=>c.id===id)?.permit})})
+  const value=await response.json().catch(()=>null)
+  if(!response.ok||!value)throw Error(value?.error||'Support is temporarily unavailable. Please try again.')
+  return value
+}
