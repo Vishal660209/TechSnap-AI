@@ -50,6 +50,11 @@ export const attempts = [
 ] as const
 const clock = ()=>new Date().toISOString()
 const ids = ()=>crypto.randomUUID()
+const closingReply = "Thank you for letting me know! I’m glad it’s working now. I’ve marked this issue as resolved."
+const ackReply = "Take your time. Let me know how it goes."
+// Only used by the offline sample. Live sessions use the server's saved status.
+const resolvedText = /^(?:(?:yes|thanks?|thank you|great|ok|okay)[, !.]+){0,2}(?:(?:it|that|this|it's|its|(?:(?:the|my) )?(?:issue|problem)) )?(?:(?:(?:is|has been) )?(?:solved|resolved|fixed)|worked|works now|(?:(?:is|started) )?working now|i can see (?:it|the course) now|i found it)(?:[, !.]+now)?(?:[, !.]+(?:thanks|thank you|thx))?[!. ]*(?:✅|👍)?$/iu
+const ackText = /^(?:ok+(?:ay+|y+)?|oak+y+|alright|got it|thanks|thank you|i'll try (?:it|that))(?:[, ]+(?:thanks|thank you))?[!. ]*$/i
 function sample(op:string,id:string,data:any){
   const chats=read(), tickets=chats.flatMap(c=>c.escalation?[c.escalation]:[])
   if(op==='tickets') return {tickets}
@@ -71,17 +76,32 @@ function sample(op:string,id:string,data:any){
   const add=(role:Entry['role'],content:string)=>c.messages.push({role,content,timestamp:clock()})
   c.updated_at=clock()
   c.sources=[]
-  if(op==='close'||op==='resolve'){
+  delete c.answer_origin
+  const reply=String(data.message||'').trim().replaceAll('’',"'").replace(/\s+/g,' ')
+  const solved=op==='send'&&resolvedText.test(reply)
+  if(op==='close'||op==='resolve'||solved){
+    if(solved)add('user',data.message)
     c.status='resolved'
+    c.quick_replies=[]
     if(t)t.status='resolved'
-    add('system',data.resolution_note||'Marked as resolved.')
+    if(op==='close')add('system',data.resolution_note||'Marked as resolved.')
+    else{
+      c.answer_origin='resolution'
+      add(t?'system':'assistant',closingReply)
+    }
+    c.summary+=' · Resolved'
+  }else if(op==='send'&&!t&&ackText.test(reply)){
+    add('user',data.message)
+    add('assistant',ackReply)
+    c.answer_origin='acknowledgement'
+    c.status='needs_user'
   }else if(op==='claim'&&t){
     t.status='in_progress'; t.assigned_agent='agent_001'
   }else if(op==='answer'&&t){
     add('agent',data.message); c.status='needs_user'
   }else{
     const text:string=data.message||''
-    const prev=c.messages.at(-1)
+    const prev=c.messages.filter(m=>m.role==='assistant'&&m.content!==ackReply).at(-1)
     const wasCourse=c.issue_category==='course_access'
     if(text)add('user',text)
     const detected=attempts.filter(([,r])=>r.test(text)&&!/haven't|have not|never/i.test(text)).map(a=>a[0])

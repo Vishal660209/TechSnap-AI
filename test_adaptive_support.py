@@ -76,6 +76,76 @@ class AdaptiveTests(unittest.TestCase):
         self.assertIn("internet", c["answer"])
         self.assertNotIn("Checked internet connection", c["tried_steps"])
 
+    def test_solved_closes_playback_chat_without_another_step(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from api import support
+        from unittest.mock import Mock
+        provider = Mock(return_value=dict(answer="Please check your internet connectivity. [Source 1]",
+                                         grounded=True, answer_origin="gemini"))
+        app = FastAPI()
+        app.include_router(support.router)
+        with patch.object(support, "service", SupportService(answer_provider=provider)), TestClient(app) as client:
+            base = "/support/conversations"
+            start = client.post(base, json={"message":"My lecture keeps buffering."}).json()
+            path = base + "/" + start["id"]
+            def send(msg):
+                return client.post(path + "/messages", json={"message":msg})
+            step = send("still cant play it").json()
+            self.assertIn("video quality", step["answer"])
+            ack = send("oakyy").json()
+            self.assertEqual(ack["answer_origin"], "acknowledgement")
+            self.assertEqual(ack["tried_steps"], step["tried_steps"])
+            self.assertNotIn("browser", ack["answer"])
+            final = send("solved").json()
+            self.assertEqual(final["status"], "resolved")
+            self.assertEqual(final["answer_origin"], "resolution")
+            self.assertTrue(final["answer"].startswith("Thank you"))
+            self.assertEqual(final["sources"], [])
+            self.assertEqual(final["quick_replies"], [])
+            self.assertFalse(final["should_escalate"])
+            self.assertIsNone(final["escalation"])
+            self.assertEqual(provider.call_count, 1)
+            self.assertEqual(send("anything else?").status_code, 409)
+            self.assertEqual(client.post(path + "/escalate",json={}).json()["status"],"resolved")
+            self.assertEqual(client.post(path + "/resolve",json={}).json()["messages"], final["messages"])
+            saved = SupportService().get(start["id"])
+            self.assertEqual(saved["status"], "resolved")
+            self.assertEqual(saved["messages"][-1]["content"],final["answer"])
+            self.assertEqual(self.bot.insights()["ai_resolved"], 1)
+
+    def test_resolution_phrases_are_unambiguous(self):
+        from support.guidance import RESOLVED, clean
+        for text in ("solved", "SOLVED!!", "it's solved now", "Thanks, issue solved!", "problem solved",
+                     "It’s working now", "Yes, resolved", "that worked", "fixed", "solved thanks"):
+            self.assertTrue(RESOLVED.fullmatch(clean(text)), text)
+        for text in ("Not solved", "it isn't solved", "solved?", "still not solved", "unsolved",
+                     "solved but the other lecture is broken", "okay", "thanks", "can it be solved?"):
+            self.assertFalse(RESOLVED.fullmatch(clean(text)), text)
+        c = self.bot.create(message="My video keeps buffering",tried_steps=self.generic)
+        c = self.send(c,"not solved")
+        self.assertNotEqual(c["status"],"resolved")
+        self.assertIn("browser",c["answer"])
+
+    def test_acknowledgement_keeps_question_context(self):
+        c = self.bot.create(message="I can't find my course",tried_steps=self.generic)
+        for text in ("okay", "ok", "oakyy", "thanks"):
+            ack = self.send(c,text)
+            self.assertEqual(ack["quick_replies"],c["quick_replies"])
+            self.assertEqual(ack["status"],"needs_user")
+        result = self.send(c,"yes")
+        self.assertIn("Enrollment account: same",result["summary"])
+        self.assertIn("Is the course still missing",result["answer"])
+
+    def test_student_closes_ticket_without_ai_takeover(self):
+        c = self.bot.create(message="I need a human agent")
+        result = self.send(c, "solved")
+        self.assertEqual(result["status"], "resolved")
+        self.assertEqual(result["messages"][-1]["role"], "system")
+        self.assertIn("Thank you",result["answer"])
+        self.assertEqual(result["escalation"]["ticket_id"], c["escalation"]["ticket_id"])
+        self.assertEqual(self.bot.insights()["active_tickets"],0)
+
     def test_sensitive_human_and_unsupported(self):
         for text in ["I need a human agent", "My card number was stolen", "Please refund my course", "My account was hacked", "I was charged twice"]:
             self.assertTrue(self.bot.create(message=text)["should_escalate"])
@@ -125,6 +195,7 @@ class AdaptiveTests(unittest.TestCase):
             self.assertIn("Sign in with",switch["answer"])
             result=client.post(path+"/resolve",json={"resolution_note":"Student confirmed resolution."})
             self.assertEqual("resolved",result.json()["status"])
+            self.assertIn("Thank you",result.json()["messages"][-1]["content"])
             self.assertIsNone(result.json()["escalation"])
 
 

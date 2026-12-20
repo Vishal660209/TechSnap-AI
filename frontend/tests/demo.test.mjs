@@ -41,3 +41,27 @@ test('three unrelated checks do not create a course ticket',async()=>{
  c=await call('send',c.id,{message:'Payment succeeded'})
  assert.equal(c.status,'escalated')
 })
+test('acknowledgements wait and solved ends the lecture conversation',async()=>{
+ let c=await call('new','',{message:'My lecture keeps buffering.'})
+ c=await call('send',c.id,{message:'still cant play it'})
+ c=await call('send',c.id,{message:'oakyy'})
+ assert.equal(c.answer_origin,'acknowledgement')
+ assert.equal(c.status,'needs_user')
+ c=await call('send',c.id,{message:'solved'})
+ assert.equal(c.status,'resolved')
+ assert.match(c.messages.at(-1).content,/Thank you/)
+ assert.deepEqual(c.sources,[])
+ assert.deepEqual(c.quick_replies,[])
+ assert.equal((await call('get',c.id)).status,'resolved')
+ await assert.rejects(call('send',c.id,{message:'another step'}),/resolved/)
+})
+test('negative replies never close the chat and the resolve button thanks the user',async()=>{
+ for(const text of ['not solved','solved?','solved but it broke again']){
+   const c=await call('new','',{message:'My lecture keeps buffering.'})
+   const pending=await call('send',c.id,{message:text})
+   assert.notEqual(pending.status,'resolved')
+   const done=await call('resolve',c.id)
+   assert.equal(done.status,'resolved')
+   assert.match(done.messages.at(-1).content,/Thank you/)
+ }
+})

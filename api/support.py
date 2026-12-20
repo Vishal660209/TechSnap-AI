@@ -55,7 +55,7 @@ def escalate(conversation_id: str, request: EscalationRequest):
 
 @router.post("/conversations/{conversation_id}/resolve")
 def resolve(conversation_id: str, request: ResolveConversationRequest):
-    conversation = service.resolve(conversation_id, request.resolution_note)
+    conversation = service.resolve(conversation_id, request.resolution_note, student_confirmed=True)
     if not conversation:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return conversation

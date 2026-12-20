@@ -7,7 +7,8 @@ API contract.
 from __future__ import annotations
 from support.context_builder import build_contextual_query, normalize_support_query
 from support.guidance import (
-    RESOLVED, attempts, clean, course_summary, guided_result,
+    ACKNOWLEDGED, ACK_REPLY, CLOSING_REPLY, RESOLVED,
+    attempts, clean, course_summary, guided_result,
     next_check, suggestions,
 )
 
@@ -143,6 +144,19 @@ class SupportService:
             self._record_steps(conversation, attempts(message))
             previous_category = conversation.issue_category
             conversation.messages.append(Message("user", message.strip(), _now()))
+            # Handle explicit feedback before troubleshooting or model calls.
+            if len(conversation.messages) > 1:
+                reply = clean(message)
+                if RESOLVED.fullmatch(reply):
+                    self._finish(conversation, student_confirmed=True)
+                    return self._reply(conversation, CLOSING_REPLY, [], False, "Resolved", "resolution")
+                if not conversation.escalation and ACKNOWLEDGED.fullmatch(reply):
+                    conversation.status = "needs_user"
+                    conversation.messages.append(Message("assistant", ACK_REPLY, _now()))
+                    conversation.updated_at = _now()
+                    self._refresh_summary(conversation, "Waiting for the student to report the result.")
+                    self._conversations.save(conversation)
+                    return self._reply(conversation, ACK_REPLY, [], False, "Awaiting result", "acknowledgement")
             conversation.issue_category = self._classify_issue(conversation)
             if previous_category == "course_access" and conversation.issue_category in ("payment", "general"):
                 if (re.search(r"confirm|success|receipt|succeed|paid|pending|not sure|same account|different account|free course|still missing|^yes\b|^no\b", clean(message))
@@ -175,14 +189,6 @@ class SupportService:
                     )
                 )
             escalation_reason = self._should_escalate(conversation, message)
-            if not escalation_reason and len(conversation.messages) > 1 and RESOLVED.fullmatch(clean(message)):
-                conversation.status = "resolved"
-                answer = "Glad that worked! I’ve marked this issue as resolved."
-                conversation.messages.append(Message("assistant", answer, _now()))
-                conversation.updated_at = _now()
-                self._refresh_summary(conversation, "Student confirmed resolution.")
-                self._conversations.save(conversation)
-                return self._reply(conversation, answer, [], False, "Resolved", "resolution")
             decision = None if escalation_reason else next_check(conversation)
             if decision and decision.reason:
                 escalation_reason = decision.reason
@@ -225,23 +231,34 @@ class SupportService:
             conversation = self._conversations.get(conversation_id)
             if not conversation:
                 return None
+            if conversation.status == "resolved":
+                return self._serialize(conversation)
             self._escalate(conversation, reason or "The customer requested a human support agent.")
             self._refresh_summary(conversation, "Human support owns the next response.")
             conversation.updated_at = _now()
             self._conversations.save(conversation)
             return self._serialize(conversation)
 
-    def resolve(self, conversation_id: str, note: str | None = None) -> dict[str, Any] | None:
+    def _finish(self, conversation: Conversation, *, student_confirmed: bool, note: str | None = None):
+        if conversation.status == "resolved":
+            return
+        conversation.status = "resolved"
+        if note:
+            conversation.messages.append(Message("system", f"Resolution: {note.strip()}", _now()))
+        if student_confirmed:
+            # A student can close their own ticket without handing control back to the bot.
+            role = "system" if conversation.escalation else "assistant"
+            conversation.messages.append(Message(role, CLOSING_REPLY, _now()))
+        self._refresh_summary(conversation, "Student confirmed resolution." if student_confirmed else "Resolved")
+        conversation.updated_at = _now()
+        self._conversations.save(conversation)
+
+    def resolve(self, conversation_id: str, note: str | None = None, *, student_confirmed: bool = False) -> dict[str, Any] | None:
         with self._lock:
             conversation = self._conversations.get(conversation_id)
             if not conversation:
                 return None
-            conversation.status = "resolved"
-            if note:
-                conversation.messages.append(Message("system", f"Resolution: {note.strip()}", _now()))
-            self._refresh_summary(conversation, "Resolved")
-            conversation.updated_at = _now()
-            self._conversations.save(conversation)
+            self._finish(conversation, student_confirmed=student_confirmed, note=note)
             return self._serialize(conversation)
 
     def insights(self) -> dict[str, Any]:

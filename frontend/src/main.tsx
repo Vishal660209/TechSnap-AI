@@ -108,7 +108,7 @@ function App(){
     {c.status==='resolved'?<p className="notice">This conversation is resolved.</p>:staff&&!ticket?.assigned_agent?
       <button className="primary wide" disabled={busy} onClick={()=>staffAction('claim')}>Assign to me</button>:
       <Composer key={c.id} agent={staff} human={!!c.escalation} previous={c.tried_steps} busy={busy}
-        replies={c.quick_replies} resolve={()=>open('resolve')}
+        replies={c.quick_replies} resolve={()=>void studentAction('resolve',{})}
         post={(message,tried_steps)=>staff?staffAction('answer',{message}):studentAction('send',{message,tried_steps})}/>}
    </section>
    <aside className="panel">
@@ -145,7 +145,7 @@ function App(){
    if(modal==='clear'){forgetLocal();go('home')}
    else if(modal==='handoff')void studentAction('escalate',{reason:'Student requested human support'})
    else if(staff)void staffAction('close',{resolution_note:note.trim()})
-   else void studentAction('resolve',{resolution_note:'Student confirmed resolution.'})
+   else void studentAction('resolve',{})
  }}>{modal==='clear'?'Clear history':modal==='handoff'?'Create ticket':'Mark resolved'}</button></Modal>:feedback}
  </>
 }

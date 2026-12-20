@@ -30,15 +30,23 @@ OPTIONS = {
 STUCK = re.compile(
     r"\b(still|already|tried|didn'?t work|doesn'?t work|nothing works|"
     r"no change|no luck|not working|same issue|what else|what next|"
-    r"no improvement|not fixed|not resolved|won'?t work|no help)\b", re.I
+    r"no improvement|not fixed|not resolved|not solved|unsolved|unresolved|won'?t work|no help)\b", re.I
 )
+# Only match an entire confirmation. "Not solved", "solved?" and
+# "solved, but the video is still freezing" must leave the chat open.
 RESOLVED = re.compile(
-    r"(?:(?:yes|thanks?|thank you|great|ok|okay)[, !.]+)*"
-    r"(?:(?:it|that|this|it's|the issue|my issue) )?"
-    r"(?:worked|works now|is working now|fixed|is fixed|resolved|is resolved|"
-    r"i can see (?:it|the course) now|i found it|problem solved)"
-    r"(?:[, !.]+(?:now|thanks|thank you))*[!. ]*", re.I
+    r"(?:(?:yes|thanks?|thank you|great|ok|okay)[, !.]+){0,2}"
+    r"(?:(?:it|that|this|it's|its|(?:(?:the|my) )?(?:issue|problem)) )?"
+    r"(?:(?:(?:is|has been) )?(?:solved|resolved|fixed)|worked|works now|"
+    r"(?:(?:is|started) )?working now|i can see (?:it|the course) now|i found it)"
+    r"(?:[, !.]+now)?(?:[, !.]+(?:thanks|thank you|thx))?[!. ]*(?:✅|👍)?", re.I
 )
+ACKNOWLEDGED = re.compile(
+    r"(?:ok+(?:ay+|y+)?|oak+y+|alright|got it|thanks|thank you|i'll try (?:it|that))"
+    r"(?:[, ]+(?:thanks|thank you))?[!. ]*", re.I
+)
+ACK_REPLY = "Take your time. Let me know how it goes."
+CLOSING_REPLY = "Thank you for letting me know! I’m glad it’s working now. I’ve marked this issue as resolved."
 
 
 def clean(s):
@@ -52,8 +60,13 @@ def question(text):
 def suggestions(c):
     if c.escalation or c.status == "resolved" or not c.messages:
         return []
-    msg = c.messages[-1]
-    return OPTIONS.get(question(msg.content), []) if msg.role == "assistant" else []
+    msg = last_guidance(c)
+    return OPTIONS.get(question(msg), [])
+
+
+def last_guidance(c):
+    return next((m.content for m in reversed(c.messages)
+                 if m.role == "assistant" and m.content != ACK_REPLY), "")
 
 
 def course_facts(c):
@@ -63,6 +76,8 @@ def course_facts(c):
     previous = None
     for m in c.messages:
         if m.role == "assistant":
+            if m.content == ACK_REPLY:
+                continue
             previous = question(m.content)
             if previous:
                 asked.add(previous)
@@ -70,6 +85,8 @@ def course_facts(c):
         if m.role != "user":
             continue
         s = clean(m.content)
+        if ACKNOWLEDGED.fullmatch(s):
+            continue
         yes = bool(re.match(r"^(?:yes|yeah|yep|yup|correct|i did|i am)\b", s))
         no = bool(re.match(r"^(?:no|nope|i didn't|i did not)\b", s))
         if re.search(r"\b(?:different|wrong|another|not (?:using )?(?:the )?same) (?:email|account)\b", s):
@@ -193,7 +210,7 @@ def next_check(c):
         return None
     familiar = bool(c.tried_steps or STUCK.search(current) or detect_frustration(current)["is_frustrated"])
     if topic == "course_access" and re.search(r"\b(?:missing|access|find|see|showing|bought|disappeared|not there|not visible|not listed|cannot open|can't open)\b", user):
-        if not prior or familiar or question(c.messages[-2].content) or re.search(r"same account|payment|enrolled (?:classes|courses)", current):
+        if not prior or familiar or question(last_guidance(c)) or re.search(r"same account|payment|enrolled (?:classes|courses)", current):
             return course_decision(c)
     if topic not in CHECKLISTS or not familiar:
         return None
