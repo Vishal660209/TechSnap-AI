@@ -1,0 +1,31 @@
+RESOLVEAI SYSTEM TROUBLESHOOTING GUIDE
+
+Incident ID: INC-1001
+Issue: Database connection timeout
+Root Cause: PostgreSQL connection pool exhausted.
+Resolution: Identify idle connections and review
+connection pool configuration.
+Default connection pool size: 20.
+
+Incident ID: INC-1002
+Issue: HTTP 500 Internal Server Error
+Root Cause: Missing environment variables.
+Resolution: Verify application configuration and
+restart the service after correcting it.
+
+Incident ID: INC-1003
+Issue: High CPU utilization
+Root Cause: Inefficient background processing.
+Resolution: Profile the application and optimize
+resource-intensive tasks.
+
+Incident ID: INC-1004
+Issue: API authentication failure
+Root Cause: Expired JWT token.
+Resolution: Refresh the authentication token.
+
+Incident ID: INC-1005
+Issue: Docker container startup failure
+Root Cause: Port 8000 already in use.
+Resolution: Identify the conflicting process or
+configure a different port.

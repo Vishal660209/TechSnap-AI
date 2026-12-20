@@ -1,0 +1,11 @@
+REDIS TROUBLESHOOTING GUIDE
+
+Issue: Redis cache connection failure.
+
+Possible Cause:
+Redis has exceeded its configured maximum memory limit.
+
+Resolution:
+Review Redis memory usage and configure an appropriate cache eviction policy.
+
+Default Redis port: 6379.
