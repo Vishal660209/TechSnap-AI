@@ -34,11 +34,11 @@ class SourceResponse(BaseModel):
 class AskResponse(BaseModel):
 
     answer: str
+    answer_origin: str = "unknown"
     sources: list[SourceResponse]
     response_time_ms: float
     confidence: float = 0.0
     grounded: bool = False
-
 
 class ConversationCreateRequest(BaseModel):
     """Optional first message and known failed steps for a new support case."""
