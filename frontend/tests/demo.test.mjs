@@ -55,6 +55,35 @@ test('acknowledgements wait and solved ends the lecture conversation',async()=>{
  assert.equal((await call('get',c.id)).status,'resolved')
  await assert.rejects(call('send',c.id,{message:'another step'}),/resolved/)
 })
+test('assignment completion asks for the outcome, then thanks or continues',async()=>{
+ for(const reply of ['no its solved','No, it’s solved!','yes','no','no its not solved','Still stuck']){
+   let c=await call('new','',{message:'My assignment PDF won’t upload'})
+   c=await call('send',c.id,{message:'okayy done'})
+   assert.deepEqual(c.quick_replies,['Yes, solved','Still stuck'])
+   assert.equal(c.status,'needs_user')
+   assert.match(c.messages.at(-1).content,/Did that fix/)
+   c=await call('send',c.id,{message:reply})
+   assert.equal(c.escalation,undefined)
+   if(['no','no its not solved','Still stuck'].includes(reply)){
+     assert.match(c.messages.at(-1).content,/file size/)
+     assert.notEqual(c.status,'resolved')
+   }else{
+     assert.equal(c.status,'resolved')
+     assert.match(c.messages.at(-1).content,/Thank you/)
+   }
+ }
+})
+test('student can close a handed-off ticket without resuming AI',async()=>{
+ let c=await call('new','',{message:'I need a human agent'})
+ const id=c.escalation.ticket_id
+ c=await call('send',c.id,{message:'done'})
+ assert.equal(c.status,'escalated')
+ c=await call('send',c.id,{message:'no its solved'})
+ assert.equal(c.status,'resolved')
+ assert.equal(c.escalation.ticket_id,id)
+ assert.equal(c.escalation.status,'resolved')
+ assert.equal(c.messages.at(-1).role,'system')
+})
 test('negative replies never close the chat and the resolve button thanks the user',async()=>{
  for(const text of ['not solved','solved?','solved but it broke again']){
    const c=await call('new','',{message:'My lecture keeps buffering.'})

@@ -7,7 +7,8 @@ API contract.
 from __future__ import annotations
 from support.context_builder import build_contextual_query, normalize_support_query
 from support.guidance import (
-    ACKNOWLEDGED, ACK_REPLY, CLOSING_REPLY, RESOLVED,
+    ACKNOWLEDGED, ACK_REPLY, CLARIFY, CLOSING_REPLY, COMPLETED,
+    NO, OUTCOME, RESOLVED, YES, last_guidance, question,
     attempts, clean, course_summary, guided_result,
     next_check, suggestions,
 )
@@ -145,18 +146,21 @@ class SupportService:
             previous_category = conversation.issue_category
             conversation.messages.append(Message("user", message.strip(), _now()))
             # Handle explicit feedback before troubleshooting or model calls.
+            failed = False
             if len(conversation.messages) > 1:
                 reply = clean(message)
-                if RESOLVED.fullmatch(reply):
+                prior = last_guidance(conversation)
+                pending = not conversation.escalation and prior == OUTCOME
+                if RESOLVED.fullmatch(reply) or (pending and YES.fullmatch(reply)):
                     self._finish(conversation, student_confirmed=True)
                     return self._reply(conversation, CLOSING_REPLY, [], False, "Resolved", "resolution")
-                if not conversation.escalation and ACKNOWLEDGED.fullmatch(reply):
-                    conversation.status = "needs_user"
-                    conversation.messages.append(Message("assistant", ACK_REPLY, _now()))
-                    conversation.updated_at = _now()
-                    self._refresh_summary(conversation, "Waiting for the student to report the result.")
-                    self._conversations.save(conversation)
-                    return self._reply(conversation, ACK_REPLY, [], False, "Awaiting result", "acknowledgement")
+                if not conversation.escalation:
+                    if COMPLETED.fullmatch(reply):
+                        return self._wait_for_student(conversation, OUTCOME)
+                    if ACKNOWLEDGED.fullmatch(reply):
+                        return self._wait_for_student(conversation, ACK_REPLY)
+                    # A bare "no" can answer an account or payment question.
+                    failed = bool(NO.fullmatch(reply) and (pending or (prior and not question(prior) and "?" not in prior)))
             conversation.issue_category = self._classify_issue(conversation)
             if previous_category == "course_access" and conversation.issue_category in ("payment", "general"):
                 if (re.search(r"confirm|success|receipt|succeed|paid|pending|not sure|same account|different account|free course|still missing|^yes\b|^no\b", clean(message))
@@ -189,7 +193,7 @@ class SupportService:
                     )
                 )
             escalation_reason = self._should_escalate(conversation, message)
-            decision = None if escalation_reason else next_check(conversation)
+            decision = None if escalation_reason else next_check(conversation, failed=failed)
             if decision and decision.reason:
                 escalation_reason = decision.reason
             origin = "handoff"
@@ -210,6 +214,12 @@ class SupportService:
                 next_action = result.get("next_action") or self._next_action(result, conversation.tried_steps)
 
                 if not grounded:
+                    # Give an unclear follow-up one clarification turn. Never
+                    # invent a fix or keep asking after clarification fails.
+                    if (len(conversation.messages) > 1 and conversation.issue_category != "general"
+                            and not any(m.role == "assistant" and m.content == CLARIFY
+                                        for m in conversation.messages)):
+                        return self._wait_for_student(conversation, CLARIFY)
                     reason = ("AI provider unavailable." if result.get("answer_origin") == "provider_unavailable"
                               else "The approved knowledge base did not provide a reliable answer.")
                     self._escalate(conversation, reason)
@@ -238,6 +248,14 @@ class SupportService:
             conversation.updated_at = _now()
             self._conversations.save(conversation)
             return self._serialize(conversation)
+
+    def _wait_for_student(self, conversation: Conversation, text: str):
+        conversation.status = "needs_user"
+        conversation.messages.append(Message("assistant", text, _now()))
+        conversation.updated_at = _now()
+        self._refresh_summary(conversation, text if text != ACK_REPLY else "Waiting for the student to report the result.")
+        self._conversations.save(conversation)
+        return self._reply(conversation, text, [], False, "Awaiting result", "acknowledgement")
 
     def _finish(self, conversation: Conversation, *, student_confirmed: bool, note: str | None = None):
         if conversation.status == "resolved":

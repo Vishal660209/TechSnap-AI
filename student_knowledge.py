@@ -133,7 +133,8 @@ CHECKLISTS = {
     "assignment": (
         r"assignment|file upload",
         [
-            (r"file (?:size|format)|file requirements", r"file (?:size|format)|upload size", "Compare the file format and size with the requirements on the assignment page."),
+            (r"file format|file requirements", r"file (?:type|format)|accepted formats?", "Check which file formats the assignment page accepts."),
+            (r"file size|file requirements", r"file size|upload size|size limit|format and size", "Compare your file size with the limit shown on the assignment page."),
             (r"internet|network|connection", r"internet|connection", "Verify that your internet connection is stable."),
             (r"local copy|backed up", r"local copy", "Save a local copy of the assignment before retrying the upload."),
         ],

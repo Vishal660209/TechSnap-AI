@@ -35,16 +35,24 @@ STUCK = re.compile(
 # Only match an entire confirmation. "Not solved", "solved?" and
 # "solved, but the video is still freezing" must leave the chat open.
 RESOLVED = re.compile(
-    r"(?:(?:yes|thanks?|thank you|great|ok|okay)[, !.]+){0,2}"
+    r"(?:(?:no+|nope)[, !.]+(?:bro[, !.]+)?(?=(?:it|that|this|the|my|issue|problem)\b|its\b))?"
+    r"(?:(?:yes+|yeah|thanks?|thank you|great|ok+(?:ay+|y+)?|done|bro)[, !.]+){0,3}"
     r"(?:(?:it|that|this|it's|its|(?:(?:the|my) )?(?:issue|problem)) )?"
-    r"(?:(?:(?:is|has been) )?(?:solved|resolved|fixed)|worked|works now|"
+    r"(?:(?:(?:is|has been) )?(?:solved|resolved|fixed)|worked|works now|it works|"
     r"(?:(?:is|started) )?working now|i can see (?:it|the course) now|i found it)"
     r"(?:[, !.]+now)?(?:[, !.]+(?:thanks|thank you|thx))?[!. ]*(?:✅|👍)?", re.I
 )
-ACKNOWLEDGED = re.compile(
-    r"(?:ok+(?:ay+|y+)?|oak+y+|alright|got it|thanks|thank you|i'll try (?:it|that))"
-    r"(?:[, ]+(?:thanks|thank you))?[!. ]*", re.I
+ACK = r"(?:o+k+(?:a+y+|y+)?|oak+y+|alright|got it|thanks+|thank you|thx|sure|i'll try (?:it|that))"
+ACKNOWLEDGED = re.compile(ACK + r"(?:[, !.]+" + ACK + r")?[!,. ]*(?:✅|👍)?|👍", re.I)
+COMPLETED = re.compile(
+    r"(?:" + ACK + r"[, !.]+(?:and )?)?"
+    r"(?:(?:i(?: have|'ve)? )?(?:already )?(?:done+|did|tried|checked|finished|completed)(?: (?:it|that|this|the step))?|all done)"
+    r"(?:[, !.]+(?:thanks|thank you))?[!,. ]*(?:✅|👍)?", re.I
 )
+OUTCOME = "Did that fix the issue?"
+CLARIFY = "What happened when you tried that? Tell me what you see now, including any error message."
+YES = re.compile(r"(?:yes+|yeah+|yep+|yup+|it did)(?:[, !.]+(?:thanks|thank you))?[!,. ]*", re.I)
+NO = re.compile(r"(?:no+|nope|nah)(?:[, !.]+(?:it )?(?:didn'?t|did not)(?: work)?)?[!,. ]*|(?:it )?(?:didn'?t|did not)(?: work)?[!,. ]*", re.I)
 ACK_REPLY = "Take your time. Let me know how it goes."
 CLOSING_REPLY = "Thank you for letting me know! I’m glad it’s working now. I’ve marked this issue as resolved."
 
@@ -61,6 +69,8 @@ def suggestions(c):
     if c.escalation or c.status == "resolved" or not c.messages:
         return []
     msg = last_guidance(c)
+    if msg == OUTCOME:
+        return ["Yes, solved", "Still stuck"]
     return OPTIONS.get(question(msg), [])
 
 
@@ -78,6 +88,10 @@ def course_facts(c):
         if m.role == "assistant":
             if m.content == ACK_REPLY:
                 continue
+            if m.content in (OUTCOME, CLARIFY):
+                # The next yes/no describes the result, not account/payment facts.
+                previous = OUTCOME if m.content == OUTCOME else None
+                continue
             previous = question(m.content)
             if previous:
                 asked.add(previous)
@@ -85,10 +99,14 @@ def course_facts(c):
         if m.role != "user":
             continue
         s = clean(m.content)
-        if ACKNOWLEDGED.fullmatch(s):
+        if ACKNOWLEDGED.fullmatch(s) or COMPLETED.fullmatch(s):
             continue
         yes = bool(re.match(r"^(?:yes|yeah|yep|yup|correct|i did|i am)\b", s))
         no = bool(re.match(r"^(?:no|nope|i didn't|i did not)\b", s))
+        if previous == OUTCOME and (NO.fullmatch(s) or STUCK.search(s)):
+            missing = True
+            if SWITCH in asked:
+                switched = True
         if re.search(r"\b(?:different|wrong|another|not (?:using )?(?:the )?same) (?:email|account)\b", s):
             account = "different"
         elif re.search(r"\b(?:same|correct|original|right) (?:student |purchase )?(?:email|account)\b", s) and not re.search(r"not sure|don't know|might be", s):
@@ -185,7 +203,8 @@ ATTEMPTS = [
     (r"(?:checked|reviewed) (?:my |the )?enrolled (?:courses|classes)", "Checked enrolled courses"),
     (r"(?:checked|reviewed|verified) (?:my |the )?(?:lesson |course )?progress", "Checked lesson progress"),
     (r"(?:checked|completed|finished) (?:all |the |my )*(?:required )?assessments", "Checked assessment status"),
-    (r"(?:checked|verified) (?:the |my )?file (?:size|format)", "Checked assignment file requirements"),
+    (r"(?:checked|verified) (?:the |my )?file (?:size and )?format", "Checked file format"),
+    (r"(?:checked|verified) (?:the |my )?file (?:format and )?size", "Checked file size"),
 ]
 
 
@@ -200,7 +219,7 @@ def attempts(message):
     return found
 
 
-def next_check(c):
+def next_check(c, *, failed=False):
     topic = "progress" if c.issue_category == "learning_progress" else c.issue_category
     current = clean(c.messages[-1].content)
     user = " ".join(clean(m.content) for m in c.messages if m.role == "user")
@@ -208,7 +227,7 @@ def next_check(c):
     # Never carry an old checklist into a new, unrelated question.
     if prior and re.match(r"^(what|why|how|who|where|when|can you|do you)\b", current) and not STUCK.search(current):
         return None
-    familiar = bool(c.tried_steps or STUCK.search(current) or detect_frustration(current)["is_frustrated"])
+    familiar = bool(failed or c.tried_steps or STUCK.search(current) or detect_frustration(current)["is_frustrated"])
     if topic == "course_access" and re.search(r"\b(?:missing|access|find|see|showing|bought|disappeared|not there|not visible|not listed|cannot open|can't open)\b", user):
         if not prior or familiar or question(last_guidance(c)) or re.search(r"same account|payment|enrolled (?:classes|courses)", current):
             return course_decision(c)

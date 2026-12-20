@@ -146,6 +146,67 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(result["escalation"]["ticket_id"], c["escalation"]["ticket_id"])
         self.assertEqual(self.bot.insights()["active_tickets"],0)
 
+    def assignment(self):
+        from unittest.mock import Mock
+        provider = Mock(side_effect=[dict(
+            answer="Please check the required file format displayed on the assignment page to ensure PDFs are accepted. [Source 1]",
+            grounded=True, answer_origin="gemini")])
+        c = SupportService(answer_provider=provider).create(message="My assignment PDF won't upload")
+        # All subsequent turns use a fresh instance that rejects any model call.
+        self.assertEqual(provider.call_count, 1)
+        return c
+
+    def test_exact_pdf_transcript(self):
+        for done in ["okayy done", "okayyy and done", "done", "OK, done!", "done ✅", "I've done it"]:
+            c = self.send(self.assignment(), done)
+            self.assertIsNone(c["escalation"])
+            self.assertEqual(c["status"], "needs_user")
+            self.assertEqual(c["answer"], "Did that fix the issue?")
+            self.assertEqual(self.bot.get(c["id"])["quick_replies"], ["Yes, solved", "Still stuck"])
+            self.assertEqual(c["tried_steps"], [])
+            c = self.send(c, "no its solved")
+            self.assertEqual(c["status"], "resolved")
+            self.assertTrue(c["answer"].startswith("Thank you"))
+            self.assertEqual(c["quick_replies"], [])
+            self.assertIsNone(c["escalation"])
+        self.assertEqual(self.bot.insights()["active_tickets"],0)
+
+    def test_done_waits_for_result_and_no_advances(self):
+        for negative in ["no", "no it didn't", "no its not solved", "Still stuck", "not solved"]:
+            c = self.send(self.assignment(), "okayyy")
+            self.assertEqual(c["answer_origin"], "acknowledgement")
+            c = self.send(c, "done")
+            c = self.send(c, negative)
+            self.assertIn("file size", c["answer"])
+            self.assertNotIn("format", c["answer"])
+            self.assertIsNone(c["escalation"])
+            c = self.send(c, "done")
+            c = self.send(c, "okay")
+            self.assertEqual(self.send(c, "yes")["status"], "resolved")
+
+    def test_close_existing_ticket_with_correction(self):
+        for reply in ["no its solved", "No, it’s solved!", "no bro its fixed", "no it is solved now"]:
+            c = self.bot.create(message="I need a human agent")
+            ticket = c["escalation"]["ticket_id"]
+            for msg in ["okayy done", "yes", "no it's not solved", "no solved", "solved?"]:
+                c = self.send(c, msg)
+                self.assertEqual(c["status"], "escalated")
+                self.assertEqual(c["messages"][-1]["role"], "user")
+            c = self.send(c, reply)
+            self.assertEqual(c["status"], "resolved")
+            self.assertEqual(c["escalation"]["ticket_id"], ticket)
+            self.assertEqual(c["messages"][-1]["role"], "system")
+            self.assertEqual(self.bot.insights()["active_tickets"], 0)
+
+    def test_unclear_followup_clarifies_once(self):
+        c = self.assignment()
+        service = SupportService(answer_provider=lambda **kw: dict(grounded=False, answer="Insufficient evidence"))
+        c = service.add_message(c["id"], "hmm weird")
+        self.assertIn("What happened",c["answer"])
+        self.assertFalse(c["should_escalate"])
+        c = service.add_message(c["id"], "strange screen")
+        self.assertTrue(c["should_escalate"])
+
     def test_sensitive_human_and_unsupported(self):
         for text in ["I need a human agent", "My card number was stolen", "Please refund my course", "My account was hacked", "I was charged twice"]:
             self.assertTrue(self.bot.create(message=text)["should_escalate"])
