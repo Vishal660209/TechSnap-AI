@@ -107,7 +107,9 @@ function App(){
     </div>}
     {c.status==='resolved'?<p className="notice">This conversation is resolved.</p>:staff&&!ticket?.assigned_agent?
       <button className="primary wide" disabled={busy} onClick={()=>staffAction('claim')}>Assign to me</button>:
-      <Composer key={c.id} agent={staff} human={!!c.escalation} previous={c.tried_steps} busy={busy} post={(message,tried_steps)=>staff?staffAction('answer',{message}):studentAction('send',{message,tried_steps})}/>}
+      <Composer key={c.id} agent={staff} human={!!c.escalation} previous={c.tried_steps} busy={busy}
+        replies={c.quick_replies} resolve={()=>open('resolve')}
+        post={(message,tried_steps)=>staff?staffAction('answer',{message}):studentAction('send',{message,tried_steps})}/>}
    </section>
    <aside className="panel">
     <h2>{staff?'Agent handoff':'Chat details'}</h2>

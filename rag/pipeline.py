@@ -122,7 +122,9 @@ Mandatory accuracy rules:
 - Distinguish possible causes from confirmed causes.
 - Never suggest an action the student has already attempted.
 - Use conversation history to understand follow-up questions.
-- Provide one clear next action whenever possible.
+- Give one concise, untried next action. Do not repeat it under a second heading.
+- When one detail is missing, ask one focused question before giving more steps.
+- Do not add a generic greeting, a recap of your answer or a numbered checklist.
 - Never request passwords, OTPs, PINs or complete card details.
 CONVERSATION SO FAR:
 {conversation_context or "No prior conversation."}
@@ -165,6 +167,7 @@ ANSWER:
 
         sources.append({
             "source_number": index,
+            "excerpt": document["text"] if document["metadata"]["source"].startswith("demo_") else None,
             "file": document["metadata"]["source"],
             "page": document["metadata"].get("page"),
             "chunk_id": document["metadata"]["chunk_id"],

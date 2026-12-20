@@ -1,7 +1,7 @@
 export type Entry = {role:'user'|'assistant'|'agent'|'system',content:string,timestamp:string}
-export type Source = {file:string, source_number:number}
+export type Source = {file:string, source_number:number, excerpt?:string}
 export type Ticket = {ticket_id:string,conversation_id:string,reason:string,handoff_summary:string,status:string,created_at:string,assigned_agent?:string,issue_category?:string}
-export type Chat = {id:string,permit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>,answer_origin?:string,origins?:Record<number,string>}
+export type Chat = {id:string,permit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>,answer_origin?:string,origins?:Record<number,string>,quick_replies?:string[]}
 export type Metrics = {total_conversations:number,active_tickets:number,ai_resolution_rate:number,escalation_rate:number,category_distribution:Record<string,number>,knowledge_gap_count:number}
 export const live = import.meta.env.VITE_SUPPORT_MODE === 'live'
 const storeKey = 'techsnap:v1:' + (live?'live':'sample')
@@ -82,6 +82,7 @@ function sample(op:string,id:string,data:any){
   }else{
     const text:string=data.message||''
     const prev=c.messages.at(-1)
+    const wasCourse=c.issue_category==='course_access'
     if(text)add('user',text)
     const detected=attempts.filter(([,r])=>r.test(text)&&!/haven't|have not|never/i.test(text)).map(a=>a[0])
     const steps=[...c.tried_steps,...(data.tried_steps||[]),...detected]
@@ -92,11 +93,35 @@ function sample(op:string,id:string,data:any){
     if(match!==undefined&&!t)c.issue_category=topics[match][0]
     const topic=topics.find(x=>x[0]===c.issue_category)
     const skip:Record<string,string[]>={video_playback:['Lowered video quality','Switched browsers','Checked internet connection','Disabled browser extensions'],certificate:['Checked lesson progress','Checked assessment status'],progress:['Refreshed the page']}
-    const next=topic?.slice(3).find((s,i)=>!c.tried_steps.includes(s)&&!c.tried_steps.includes(skip[c.issue_category]?.[i]))
+    let next=topic?.slice(3).find((s,i)=>!c.tried_steps.includes(s)&&!c.tried_steps.includes(skip[c.issue_category]?.[i])&&!c.messages.some(m=>m.role==='assistant'&&m.content.includes(s)))
     c.summary=title(c)+' · Already tried: '+(c.tried_steps.join(', ')||'None recorded')
-    const reason=op==='escalate'||/human|agent|representative/i.test(text)?'Student requested human support':
-      /frustrated|nothing works|fed up/i.test(text)||c.tried_steps.length>=3?'Unresolved after troubleshooting':
-      !topic?'No matching guide':['payment','refund'].includes(c.issue_category)?'Account verification needed':!next?'Guide exhausted':''
+    c.quick_replies=[]
+    let reason=op==='escalate'||/human|agent|representative/i.test(text)?'Student requested human support':
+      /card number|fraud|hacked|password|charged twice/i.test(text)?'Sensitive account issue':
+      !topic?'No matching guide':''
+    if(!reason&&!t&&(c.issue_category==='course_access'||wasCourse&&/same account|different account|payment succeeded|no confirmation|yes\b|^no\b/i.test(text))){
+      c.issue_category='course_access'
+      const account='Are you signed in with the same account you used to enroll?'
+      const payment='Did you receive a successful payment confirmation for this course?'
+      const list='Open your enrolled courses. Is the course still missing there?'
+      const asked=(q:string)=>c.messages.some(m=>m.role==='assistant'&&m.content.includes(q))
+      const paid=/payment (?:was )?(?:successful|succeeded|confirmed)|paid successfully|free course|no confirmation/i.test(text)
+      if(/different account|not sure|^no\b/i.test(text)&&prev?.content.includes(account)){
+        next='Sign in with the account you used to enroll, then open your enrolled courses. Does the course appear there?'
+        c.quick_replies=["It's still missing"]
+      }else if((paid&&(/same account/i.test(text)||asked(account)))||asked(payment)){
+        reason='Enrollment verification needed'
+      }else if(!wasCourse&&!c.tried_steps.length&&!paid&&!/enrolled (courses|classes)/i.test(text)){
+        next=list;c.quick_replies=['Yes, still missing']
+      }else if(!asked(account)&&!/same account/i.test(text)){
+        next=account;c.quick_replies=['Yes, same account','Different account',"I'm not sure"]
+      }else{
+        next=payment;c.quick_replies=['Payment succeeded','No confirmation','Free course']
+      }
+    }else if(!reason){
+      if(['payment','refund'].includes(c.issue_category))reason='Account verification needed'
+      else if(!next)reason='Guide exhausted'
+    }
     if(t){c.status='escalated';t.handoff_summary=c.summary}
     else if(reason){
       c.status='escalated'

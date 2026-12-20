@@ -6,6 +6,10 @@ API contract.
 """
 from __future__ import annotations
 from support.context_builder import build_contextual_query, normalize_support_query
+from support.guidance import (
+    RESOLVED, attempts, clean, course_summary, guided_result,
+    next_check, suggestions,
+)
 
 from support.frustration import detect_frustration
 from collections import Counter
@@ -22,11 +26,14 @@ AnswerProvider = Callable[..., dict[str, Any]]
 
 SENSITIVE_PATTERNS = (
     "password", "api key", "secret key", "credit card", "card number",
-    "bank account", "fraud", "data breach", "personal data",
+    "bank account", "fraud", "data breach", "personal data", "hacked",
+    "unauthorized charge", "charged twice", "double charged", "otp", "verification code",
 )
 HUMAN_REQUEST_PATTERNS = (
     "human", "live agent", "support agent", "representative",
-    "talk to someone", "escalate",
+    "talk to someone", "escalate", "talk to an agent", "speak to an agent",
+    "real person", "speak to someone", "connect me to an agent", "need an agent",
+    "want an agent", "talk to support", "speak to support",
 )
 FRUSTRATION_PATTERNS = (
     "frustrated", "fed up", "ridiculous", "angry", "useless",
@@ -133,8 +140,14 @@ class SupportService:
 
             self._record_steps(conversation, tried_steps or [])
             self._record_steps(conversation, self._extract_tried_steps(message))
+            self._record_steps(conversation, attempts(message))
+            previous_category = conversation.issue_category
             conversation.messages.append(Message("user", message.strip(), _now()))
             conversation.issue_category = self._classify_issue(conversation)
+            if previous_category == "course_access" and conversation.issue_category in ("payment", "general"):
+                if (re.search(r"confirm|success|receipt|succeed|paid|pending|not sure|same account|different account|free course|still missing|^yes\b|^no\b", clean(message))
+                        and not re.search(r"charged twice|deducted|dispute|debited|double payment", clean(message))):
+                    conversation.issue_category = "course_access"
             # Human support owns this conversation
             if conversation.escalation:
 
@@ -162,6 +175,17 @@ class SupportService:
                     )
                 )
             escalation_reason = self._should_escalate(conversation, message)
+            if not escalation_reason and len(conversation.messages) > 1 and RESOLVED.fullmatch(clean(message)):
+                conversation.status = "resolved"
+                answer = "Glad that worked! I’ve marked this issue as resolved."
+                conversation.messages.append(Message("assistant", answer, _now()))
+                conversation.updated_at = _now()
+                self._refresh_summary(conversation, "Student confirmed resolution.")
+                self._conversations.save(conversation)
+                return self._reply(conversation, answer, [], False, "Resolved", "resolution")
+            decision = None if escalation_reason else next_check(conversation)
+            if decision and decision.reason:
+                escalation_reason = decision.reason
             origin = "handoff"
             if escalation_reason:
                 self._escalate(conversation, escalation_reason)
@@ -171,12 +195,13 @@ class SupportService:
                 grounded = False
                 next_action = "A human specialist will review the handoff summary and continue from the steps already attempted."
             else:
-                result = self._get_grounded_answer(conversation, message)
+                result = (guided_result(conversation, decision) if decision
+                          else self._get_grounded_answer(conversation, message))
                 answer = result["answer"]
                 confidence = float(result.get("confidence", 0.0))
                 sources = result.get("sources", [])
                 grounded = bool(result.get("grounded", bool(sources)))
-                next_action = self._next_action(result, conversation.tried_steps)
+                next_action = result.get("next_action") or self._next_action(result, conversation.tried_steps)
 
                 if not grounded:
                     reason = ("AI provider unavailable." if result.get("answer_origin") == "provider_unavailable"
@@ -655,6 +680,10 @@ class SupportService:
         ]
 
         for text in reversed(user_messages):
+            if (re.search(r"\b(?:course|courses|classes|enroll?ment|class)\b", text)
+                    and re.search(r"missing|find|see|enrolled|enroled|showing|purchased|bought|inaccessible", text)
+                    and not re.search(r"refund|certificate|quiz|progress|assignment|video|lecture|deducted|charged|subscription", text)):
+                return "course_access"
 
             for category, keywords in categories.items():
 
@@ -690,36 +719,28 @@ class SupportService:
             )
 
         # Explicit human support request
-        if any(
-            pattern in lower
-            for pattern in HUMAN_REQUEST_PATTERNS
+        if any(pattern in lower for pattern in HUMAN_REQUEST_PATTERNS) or re.fullmatch(
+            r"(?:agent|person|support)(?: please)?[!. ]*", lower.strip()
         ):
             return (
                 "The customer requested a human support agent."
             )
 
-        # High frustration
-        if frustration["recommend_escalation"]:
+        if conversation.issue_category == "refund":
+            return "Refund eligibility and payment records require human verification."
+        if conversation.issue_category == "payment" and re.search(
+            r"deducted|debited|failed|charged|missing|not activated|taken|dispute", lower
+        ):
+            return "A specialist needs to verify the transaction. Please do not pay twice or share card details."
+        if conversation.issue_category == "quiz" and re.search(r"incorrectly recorded|wrong attempt|attempt counted", lower):
+            return "A specialist needs to check how the assessment attempt was recorded."
+
+        # Frustration changes the tone. A count alone cannot exhaust a guide.
+        if frustration["recommend_escalation"] and conversation.issue_category in ("general", "payment"):
             return (
                 "High customer frustration detected. "
                 f"Frustration score: {frustration['score']}. "
                 "Human intervention recommended."
-            )
-
-        # Multiple failed troubleshooting attempts
-        if len(conversation.tried_steps) >= 3:
-            return (
-                "Multiple troubleshooting steps have failed."
-            )
-
-        # Moderate frustration with failed attempts
-        if (
-            frustration["is_frustrated"]
-            and len(conversation.tried_steps) >= 2
-        ):
-            return (
-                "Customer is frustrated after multiple "
-                "unsuccessful troubleshooting attempts."
             )
 
         return None
@@ -752,9 +773,16 @@ class SupportService:
             f"Category: {conversation.issue_category}. Customer reports: {issue}. "
             f"Tried without resolution: {steps}. Next action: {next_action}"
         )
-        conversation.summary = summary
+        if conversation.issue_category == "course_access" and not (
+            conversation.escalation and "sensitive" in conversation.escalation.reason
+        ):
+            facts = course_summary(conversation)
+            if facts:
+                summary += " Student reports: " + facts + "."
         if conversation.escalation:
+            summary += " Handoff reason: " + conversation.escalation.reason
             conversation.escalation.handoff_summary = summary
+        conversation.summary = summary
 
     def _escalation_message(
         self,
@@ -767,7 +795,7 @@ class SupportService:
 
         reason = conversation.escalation.reason.casefold()
 
-        if "frustrat" in reason:
+        if "frustrat" in reason or (conversation.messages and detect_frustration(conversation.messages[-1].content)["is_frustrated"]):
 
             response = (
                 "I understand how frustrating this must be, "
@@ -793,6 +821,9 @@ class SupportService:
                 "You won't need to repeat these steps. "
             )
 
+        if reason.startswith(("enrollment verification", "a specialist", "the course", "the certificate",
+                              "self-service", "playback", "refund eligibility", "an agent")):
+            response += conversation.escalation.reason + " "
         response += (
             "I've prepared your conversation for human support "
             "with the available context."
@@ -823,6 +854,7 @@ class SupportService:
 
     def _serialize(self, conversation: Conversation) -> dict[str, Any]:
         payload = asdict(conversation)
+        payload["quick_replies"] = suggestions(conversation)
         if conversation.escalation:
             payload["escalation"] = asdict(conversation.escalation)
         return payload

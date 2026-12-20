@@ -4,12 +4,16 @@
 ARTICLES = {
 
     "course_access": """
-    Purchased course missing or inaccessible.
+    Purchased course missing or inaccessible. Enrolled classes not showing.
     Check that you are signed into the account used
     during purchase. Review your enrolled courses.
     If payment succeeded but enrollment is missing,
     contact human support for enrollment verification.
     Do not purchase the course again.
+    Signing out and back in does not confirm which account was used.
+    If the account differs, use the enrollment account and check the list again.
+    If the account matches and the course is absent, ask whether payment
+    was confirmed or the course was free. An agent must verify account records.
     """,
 
     "certificate": """
@@ -93,6 +97,73 @@ ARTICLES = {
     If an attempt was incorrectly recorded,
     request human support to review the assessment.
     """
+}
+
+
+# Each entry pairs a reported attempt and previous advice with one approved
+# action. These use the existing student guides; no account lookup is implied.
+CHECKLISTS = {
+    "video_playback": (
+        r"buffer|freez|playback|(?:video|lecture).{0,30}(?:load|play|slow|stuck)",
+        [
+            (r"internet|connection|network|wi-?fi", r"internet|connection|network", "Check whether your internet connection is stable."),
+            (r"quality|resolution", r"(?:quality|resolution)", "Lower the video quality in the player if that option is available."),
+            (r"switched browsers|(?:other|another|different|new|second) browser", r"(?:other|another|different|new|supported) browser", "Try playing the lecture in another supported browser."),
+            (r"extensions?", r"extensions?", "Temporarily disable browser extensions that may interfere with playback, then try the lecture again."),
+        ],
+        "Playback still fails after the available checks. A specialist needs to investigate the lecture.",
+    ),
+    "certificate": (
+        r"certificate|certification",
+        [
+            (r"lessons?|progress", r"lesson|progress", "Review your course progress for incomplete lessons."),
+            (r"assessments?|quiz", r"assessment", "Check that every required assessment is marked complete."),
+        ],
+        "The certificate is still missing. A specialist needs to verify completion manually.",
+    ),
+    "login": (
+        r"log ?in|sign ?in|sign into|log into|account recovery",
+        [
+            (r"email", r"registered email", "Check that you’re using your registered email address."),
+            (r"sign[ -]?in method|login method", r"sign[ -]?in method|used to register", "Try the same sign-in method you used when you registered."),
+            (r"recovery", r"recovery", "Use the account recovery option if available. Keep verification codes private."),
+        ],
+        "Self-service sign-in checks are exhausted. A specialist can review account access.",
+    ),
+    "assignment": (
+        r"assignment|file upload",
+        [
+            (r"file (?:size|format)|file requirements", r"file (?:size|format)|upload size", "Compare the file format and size with the requirements on the assignment page."),
+            (r"internet|network|connection", r"internet|connection", "Verify that your internet connection is stable."),
+            (r"local copy|backed up", r"local copy", "Save a local copy of the assignment before retrying the upload."),
+        ],
+        "A specialist needs to review the failed assignment submission.",
+    ),
+    "progress": (
+        r"progress|lesson",
+        [
+            (r"verified .*account|checked .*account", r"signed.in account|correct account", "Check that you’re signed in with the account you used for this lesson."),
+            (r"refreshed|reloaded", r"refresh|reload", "Refresh the course page and check the progress indicator."),
+            (r"lesson requirements|completion requirements", r"completion requirements", "Check the lesson’s completion requirements for anything outstanding."),
+        ],
+        "A specialist needs to verify the recorded lesson progress.",
+    ),
+    "quiz": (
+        r"quiz|assessment",
+        [
+            (r"internet|connection|network", r"internet|connection", "Check your internet connection."),
+            (r"instructions", r"instructions", "Review the assessment instructions and save a copy of any submission error."),
+        ],
+        "An agent needs to check how the quiz attempt was recorded.",
+    ),
+    "internship": (
+        r"internship|application status",
+        [
+            (r"dashboard", r"dashboard", "Check the application dashboard for a status update."),
+            (r"email", r"email", "Check your registered email for the application confirmation."),
+        ],
+        "An agent needs to check the missing application record.",
+    ),
 }
 
 

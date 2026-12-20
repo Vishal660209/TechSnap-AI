@@ -14,17 +14,29 @@ export function Modal({title,close,children}:{title:string,close:()=>void,childr
     <div className="pad"><div className="row"><h2>{title}</h2><button aria-label="Close" className="icon" onClick={close}><X/></button></div>{children}</div>
   </dialog>
 }
-type Props={post:(text:string,steps:string[])=>Promise<boolean>,busy:boolean,agent?:boolean,human?:boolean,previous?:string[],home?:boolean,initial?:string}
-export function Composer({post,busy,agent,human,previous=[],home,initial=''}:Props){
+type Props={post:(text:string,steps:string[])=>Promise<boolean>,busy:boolean,agent?:boolean,human?:boolean,previous?:string[],home?:boolean,initial?:string,replies?:string[],resolve?:()=>void}
+export function Composer({post,busy,agent,human,previous=[],home,initial='',replies=[],resolve}:Props){
   const [text,set]=useState(initial), [steps,update]=useState<string[]>([]),[editing,edit]=useState(false),[custom,change]=useState('')
   const ref=useRef<HTMLTextAreaElement>(null)
   useEffect(()=>{if(initial){set(initial);ref.current?.focus()}},[initial])
   function choose(s:string){if(!s.trim())return;update(a=>a.includes(s)?a.filter(x=>x!==s):[...a,s].slice(0,25))}
-  async function submit(){
-    if(!text.trim()||busy)return
-    if(await post(text.trim(),steps)){set('');update([])}
+  const [sending,sendingNow]=useState(false)
+  async function submit(value=text){
+    if(!value.trim()||busy||sending)return
+    sendingNow(true)
+    try{if(await post(value.trim(),steps)){set('');update([])}}
+    finally{sendingNow(false)}
   }
-  return <><div className={'composer '+(home?'large':'')}>
+  return <>
+  {!home&&!agent&&!human&&!text.trim()&&!busy&&<div className="followups" aria-label="Quick replies">
+    {replies.length?replies.map(x=><button key={x} onClick={()=>void submit(x)}>{x}</button>):<>
+      <span>Did this help?</span>
+      <button onClick={resolve}><Check size={14}/>Yes, resolved</button>
+      <button onClick={()=>void submit("I tried that. I'm still stuck.")}>Still stuck</button>
+    </>}
+  </div>}
+  <div className={'composer '+(home?'large':'')}>
+    {sending&&!agent&&!human&&<div className="thinking" role="status"><i/><i/><i/>Checking your support request…</div>}
     <textarea ref={ref} aria-label="Message" value={text} disabled={busy} onChange={e=>set(e.target.value)} maxLength={agent?3000:2000}
       placeholder={agent?'Reply to the student…':human?'Add a message for your agent…':home?'Describe your issue here…':'Write a follow-up…'}
       onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit()}}}/>
@@ -80,25 +92,29 @@ export function Home({post,busy}:Pick<Props,'post'|'busy'>){
 }
 export function Transcript({c,staff=false}:{c:Chat,staff?:boolean}){
   const ref=useRef<HTMLDivElement>(null)
-  const [source,setSource]=useState('')
+  const [selected,setSource]=useState<{file:string,excerpt?:string}|null>(null)
+  const source=selected?.file||''
   useEffect(()=>{const box=ref.current!;box.scrollTop=box.scrollHeight},[c.id,c.messages.length])
   const topic=topics.find(t=>source==='demo_'+t[0]+'.txt')
   return <div role="log" aria-label="Conversation" className="transcript" ref={ref}>
     {c.messages.map((m,i)=>{
       const mine=m.role===(staff?'agent':'user')
       const origin=c.origins?.[i]
-      const name=origin==='gemini'?'Snappie · Gemini':origin==='guide'?'Support guide':origin==='handoff'?'Human handoff':live?'Snappie AI':'Snappie · Demo'
+      const name=origin==='gemini'?'Snappie · Gemini':origin==='guide'?'Snappie · Support guide':origin==='resolution'?'Resolved':origin==='handoff'?'Human handoff':live?'Snappie AI':'Snappie · Demo'
       const sources=c.refs?.[i]||[]
-      const cited=sources.filter(s=>!live||m.content.includes('[Source '+s.source_number+']'))
+      const cited=sources.filter(s=>!live||new RegExp('\\[Source\\s+'+s.source_number+'\\]','i').test(m.content))
+      const copy=m.role!=='assistant'?m.content:m.content.replace(/[ \t]*\[Source\s+(\d+)\]/gi,
+        (raw,n)=>cited.some(s=>s.source_number===Number(n))?'':raw)
       return <div key={i} className={'msg '+(mine?'mine ':'')+m.role}>
         <div className="by">{m.role==='assistant'?<><img src="/snappie.svg" alt=""/>{name}</>:m.role==='agent'?<><BadgeCheck/>Support agent</>:m.role==='system'?'Update':staff?'Student':'You'} <time>{date(m.timestamp)}</time></div>
-        <div className="copy">{m.content.split(/(\*\*[^*]+\*\*)/g).map((v,k)=>v.startsWith('**')?<strong key={k}>{v.slice(2,-2)}</strong>:v)}</div>
-        {cited.map(s=><button key={s.source_number} className="source" onClick={()=>setSource(s.file)}><BookOpen/>Source {s.source_number} · {label(s.file.replace(/^demo_|\.txt$/g,''))}</button>)}
+        <div className="copy">{copy.split(/(\*\*[^*]+\*\*)/g).map((v,k)=>v.startsWith('**')?<strong key={k}>{v.slice(2,-2)}</strong>:v)}</div>
+        {cited.map(s=><button key={s.source_number} className="source" onClick={()=>setSource(s)}><BookOpen/>{label(s.file.replace(/^demo_|\.txt$/g,''))} guide <ArrowUpRight size={14}/></button>)}
       </div>
     })}
     {!staff&&c.escalation&&c.status!=='resolved'&&c.messages.at(-1)?.role==='user'&&
       <div role="status" className="sentToAgent" key={c.messages.length}><Check size={15}/>Message added to {c.escalation.ticket_id}. Your agent can reply here.</div>}
-    {source&&<Modal title={topic?.[1]||'Source'} close={()=>setSource('')}><p>{source}</p><p>{topic?'Related steps from the sample guide.':'This source was returned by the support service.'}</p>{topic?.slice(3).map(s=><p key={s}>{s}</p>)}</Modal>}
+    {selected&&<Modal title={topic?.[1]||'Source'} close={()=>setSource(null)}><p>{source}</p>
+      {selected.excerpt?<p>{selected.excerpt}</p>:live?<p>This reference was returned by the support service.</p>:topic?.slice(3).map(s=><p key={s}>{s}</p>)}</Modal>}
   </div>
 }
 export function Context({c,staff=false}:{c:Chat,staff?:boolean}){

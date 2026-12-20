@@ -11,8 +11,11 @@ test('skip failed steps and preserve them after handoff',async()=>{
  let c=await call('new','',{message:'My lecture keeps buffering. I already lowered the video quality.'})
  assert.match(c.messages.at(-1).content,/another browser/)
  c=await call('send',c.id,{message:'I switched browsers and cleared the cache. I am frustrated.'})
- assert.equal(c.status,'escalated')
+ assert.equal(c.status,'in_progress')
+ assert.match(c.messages.at(-1).content,/connection/)
  assert.equal(c.tried_steps.length,3)
+ c=await call('send',c.id,{message:'I checked the connection and disabled browser extensions. Still stuck.'})
+ assert.equal(c.status,'escalated')
  const id=c.escalation.ticket_id
  assert.match((await call('detail',id)).ticket.handoff_summary,/Switched browsers/)
  await call('claim',id)
@@ -27,4 +30,14 @@ test('unknown questions and payments escalate',async()=>{
  for(const message of ['I was charged twice','What is the capital of France?']){
    assert.equal((await call('new','',{message})).status,'escalated')
  }
+})
+test('three unrelated checks do not create a course ticket',async()=>{
+ let c=await call('new','',{message:'I can’t find a course I enrolled in.'})
+ c=await call('send',c.id,{message:'cant see the enrolled classes',tried_steps:['Signed out and back in','Refreshed the page','Checked internet connection']})
+ assert.match(c.messages.at(-1).content,/same account/)
+ assert.equal(c.escalation,undefined)
+ c=await call('send',c.id,{message:'Yes, same account'})
+ assert.match(c.messages.at(-1).content,/payment confirmation/)
+ c=await call('send',c.id,{message:'Payment succeeded'})
+ assert.equal(c.status,'escalated')
 })
