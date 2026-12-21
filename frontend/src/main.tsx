@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowLeft,ArrowUpRight, ChartNoAxesCombined, CheckCheck, ChevronRight, CircleHelp, ExternalLink, Headset, Inbox, LoaderCircle, LockKeyhole, LogOut, MessagesSquare, Plus, RefreshCw, TicketCheck, Trash2, X} from 'lucide-react'
+import {ArrowLeft,ArrowUpRight, ChartNoAxesCombined, CheckCheck, ChevronRight, CircleHelp, ExternalLink, Headset, Inbox, LoaderCircle, MessagesSquare, Plus, RefreshCw, TicketCheck, Trash2, X} from 'lucide-react'
 import {read,keep,forgetLocal,call,live,label,title,type Chat,type Metrics,type Ticket} from './support'
 import {Home,Modal,Composer,Transcript,Badge,Context,date} from './widgets'
 import '@fontsource-variable/mona-sans'
@@ -15,9 +15,7 @@ function App(){
  const [c,chat]=useState<Chat>(),[ticket,setTicket]=useState<Ticket>()
  const [queue,setQueue]=useState<Ticket[]>([]),[metrics,stats]=useState<Metrics>()
  const [busy,wait]=useState(false),[error,warn]=useState(''),[modal,open]=useState(''),[note,write]=useState('')
- const [student,setStudent]=useState(''),[agent,setAgent]=useState('')
- const staff=['desk','case','stats'].includes(page), pass=staff?agent:student
- const locked=live&&!pass
+ const staff=['desk','case','stats'].includes(page)
  const list=read().filter(a=>page!=='tickets'||a.escalation)
  const thread=page==='case'||page==='thread'
  async function run(task:()=>Promise<void>){
@@ -30,38 +28,37 @@ function App(){
  function go(p:Page){
    warn('');open('');write('');setPage(p);window.scrollTo(0,0)
    if(p==='home'||p==='desk'){chat(undefined);setTicket(undefined)}
-   if(live&&['desk','stats'].includes(p)&&!agent)return
-   if(p==='desk'||p==='stats')void run(()=>load(p,agent))
+   if(p==='desk'||p==='stats')void run(()=>load(p))
  }
- async function load(p:Page,key:string){
-   if(p==='desk')setQueue((await call('tickets','',{},key)).tickets)
-   if(p==='stats')stats(await call('insights','',{},key))
+ async function load(p:Page){
+   if(p==='desk')setQueue((await call('tickets')).tickets)
+   if(p==='stats')stats(await call('insights'))
  }
  function show(value:Chat){chat(keep(value));if(page!=='thread')go('thread')}
  function detail(id:string){return run(async()=>{
-   const result=await call('detail',id,{},agent)
+   const result=await call('detail',id)
    setTicket(result.ticket);chat(result.conversation);if(page!=='case')go('case')
  })}
- function get(id:string){return run(async()=>show(await call('get',id,{},student)))}
+ function get(id:string){return run(async()=>show(await call('get',id)))}
  function studentAction(op:string,data:Record<string,unknown>){return run(async()=>{
-   const value=await call(op,op==='new'?'':c!.id,data,student)
+   const value=await call(op,op==='new'?'':c!.id,data)
    show(value);open('')
  })}
  function staffAction(op:string,data:Record<string,unknown>={}){return run(async()=>{
-   const value=await call(op,ticket!.ticket_id,data,agent)
+   const value=await call(op,ticket!.ticket_id,data)
    if(value.ticket)setTicket(value.ticket)
    if(value.conversation)chat(value.conversation)
    open('');write('')
  })}
  useEffect(()=>{
-   if(!thread||!c?.escalation||c.status==='resolved'||busy||locked)return
+   if(!thread||!c?.escalation||c.status==='resolved'||busy)return
    const id=c.id, tid=c.escalation.ticket_id
    let active=true,fetching=false
    const timer=setInterval(async()=>{
      if(document.hidden||fetching)return
      fetching=true
      try{
-       const data=await call(staff?'detail':'get',staff?tid:id,{},pass)
+       const data=await call(staff?'detail':'get',staff?tid:id)
        if(active){
          if(staff){chat(data.conversation);setTicket(data.ticket)}
          else chat(keep(data))
@@ -70,29 +67,22 @@ function App(){
      finally{fetching=false}
    },12000)
    return ()=>{active=false;clearInterval(timer)}
- },[page,busy,pass,c?.id,c?.status,c?.escalation?.ticket_id])
+ },[page,busy,c?.id,c?.status,c?.escalation?.ticket_id])
  const feedback=error&&<div role="alert" className="error">{error}<button aria-label="Dismiss" onClick={()=>warn('')}><X/></button></div>
  return <>
- <header className={page==='home'&&!locked?'over':''}>
+ <header className={page==='home'?'over':''}>
   <nav>
    <button disabled={busy} className="brand" onClick={()=>go('home')}><img src="/mark.svg" alt=""/><span>Techsnap<small>Snap the tech</small></span></button>
    <div className="tabs">{(staff?agentTabs:studentTabs).map(([key,name,Icon])=>
     <button key={key} disabled={busy} className={page===key||page==='case'&&key==='desk'||page==='thread'&&key==='chats'?'active':''} onClick={()=>go(key)}><Icon size={17}/>{name}</button>)}</div>
    <div className="right">
     <a className="visit" target="_blank" rel="noreferrer" href="https://techsnap.in/">Techsnap <ArrowUpRight size={16}/></a>
-    <button className="dark" disabled={busy} onClick={()=>{if(staff)setAgent('');go(staff?'home':'desk')}}>{staff?<ArrowLeft/>:<Headset/>}{staff?'Student view':'Agent desk'}</button>
+    <button className="dark" disabled={busy} onClick={()=>go(staff?'home':'desk')}>{staff?<ArrowLeft/>:<Headset/>}{staff?'Student view':'Agent desk'}</button>
    </div>
   </nav>
  </header>
  <main>
- {locked?<div className="wrap gate">
-   <form className="panel" onSubmit={e=>{e.preventDefault();const key=String(new FormData(e.currentTarget).get('key'))
-     void run(async()=>{await call(staff?'staffLogin':'login','',{},key);await load(page,key);if(staff)setAgent(key);else setStudent(key)})}}>
-     <LockKeyhole/><h2>{staff?'Agent desk':'Student support'}</h2><p>Enter your {staff?'staff':'student'} portal passcode.</p>
-     <input key={String(staff)} name="key" aria-label="Portal passcode" type="password" required autoComplete="current-password"/>
-     <button disabled={busy} className="primary wide">Continue <ChevronRight/></button>
-   </form></div>:
- page==='home'?<Home busy={busy} post={(message,tried_steps)=>studentAction('new',{user_id:'web_'+crypto.randomUUID(),message,tried_steps})}/>:
+ {page==='home'?<Home busy={busy} post={(message,tried_steps)=>studentAction('new',{user_id:'web_'+crypto.randomUUID(),message,tried_steps})}/>:
  <div className="wrap content">
  {thread&&c?<><div className="row heading">
   <button className="link" disabled={busy} onClick={()=>go(staff?'desk':c.escalation?'tickets':'chats')}><ArrowLeft/>{staff?'Inbox':c.escalation?'My tickets':'My chats'}</button>
@@ -123,6 +113,7 @@ function App(){
   </div></>:<>
   <div className="row heading"><h2>{page==='desk'?'Agent inbox':page==='stats'?'Support insights':page==='tickets'?'My tickets':'My chats'}</h2>
   {staff?<button className="soft" disabled={busy} onClick={()=>go(page)}><RefreshCw className={busy?'spin':''}/>Refresh</button>:<button className="primary" onClick={()=>go('home')} disabled={busy}><Plus/>New chat</button>}</div>
+  {staff&&<p className="notice">Demo workspace for this browser. To add a ticket, open a student chat and choose Talk to an agent.</p>}
   {page==='stats'?metrics&&<Analytics m={metrics}/>:<>
    <div className="panel history">
    {!staff&&list.map(x=><button key={x.id} disabled={busy} onClick={()=>get(x.id)}>
@@ -136,7 +127,7 @@ function App(){
  </>}
  </div>}
  </main>
- <footer className="wrap"><span>{live?'TechSnap Support':'Local demo · Sample guides and simulated tickets'}</span>{live&&!locked?<button disabled={busy} onClick={()=>{setAgent('');setStudent('');go('home')}}><LogOut/>Lock portal</button>:<a target="_blank" rel="noreferrer" href="https://techsnap.in/support">Techsnap support <ExternalLink/></a>}</footer>
+ <footer className="wrap"><span>{live?'TechSnap Support':'Local demo · Sample guides and simulated tickets'}</span><a target="_blank" rel="noreferrer" href="https://techsnap.in/support">Techsnap support <ExternalLink/></a></footer>
  {modal?<Modal close={()=>{if(!busy){open('');warn('')}}} title={modal==='resolve'?'Mark as resolved?':modal==='clear'?'Clear device history?':'Request human support?'}>
  <p>{modal==='clear'?'This removes every saved chat and ticket from this browser. You’ll lose access to them here.':modal==='resolve'?'This will close the conversation and prevent further replies.':'The support team will receive this chat and the steps you already tried.'}</p>
  {modal==='resolve'&&staff&&<textarea placeholder="Resolution note" aria-label="Resolution note" value={note} maxLength={1000} onChange={e=>write(e.target.value)}/>}

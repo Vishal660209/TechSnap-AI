@@ -14,14 +14,11 @@ dialog::backdrop{background:#0c041975;backdrop-filter:blur(5px)}
 input,.pad textarea{border:1px solid #d6d2dc;border-radius:12px;padding:12px 15px;width:100%;min-width:0}
 .pad textarea{min-height:100px}
 .muted{color:var(--hint);font-size:13px}
-.content,.gate{padding:36px 0 48px;min-height:calc(100dvh - 175px)}
+.content{padding:36px 0 48px;min-height:calc(100dvh - 175px)}
 .heading{margin-bottom:22px}
 .panel{border:1px solid var(--line);box-shadow:0 4px 20px #2a123607;border-radius:22px;padding:24px;background:white;min-width:0}
 .empty{text-align:center;padding:50px 0}
-.empty h3,.gate h2{margin:16px auto 8px}
-.gate{display:grid;place-items:center}
-.gate form{width:min(400px,100%);text-align:center}
-.gate p{margin-bottom:16px}
+.empty h3{margin:16px auto 8px}
 .error{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:18px;font-size:14px;color:white;background:#931244;border-radius:14px;z-index:10;max-width:95%;width:max-content;padding:12px 16px;box-shadow:0 3px 15px #0002}
 dialog .error{position:static;transform:none;width:100%;margin-top:12px}
 .history{padding:4px 16px}

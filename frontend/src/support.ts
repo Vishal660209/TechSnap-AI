@@ -1,7 +1,7 @@
 export type Entry = {role:'user'|'assistant'|'agent'|'system',content:string,timestamp:string}
 export type Source = {file:string, source_number:number, excerpt?:string}
 export type Ticket = {ticket_id:string,conversation_id:string,reason:string,handoff_summary:string,status:string,created_at:string,assigned_agent?:string,issue_category?:string}
-export type Chat = {id:string,permit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>,answer_origin?:string,origins?:Record<number,string>,quick_replies?:string[]}
+export type Chat = {id:string,permit?:string,ticketPermit?:string,user_id?:string,issue_category:string,status:string,messages:Entry[],tried_steps:string[],escalation?:Ticket|null,updated_at:string,summary:string,sources?:Source[],refs?:Record<number,Source[]>,answer_origin?:string,origins?:Record<number,string>,quick_replies?:string[]}
 export type Metrics = {total_conversations:number,active_tickets:number,ai_resolution_rate:number,escalation_rate:number,category_distribution:Record<string,number>,knowledge_gap_count:number}
 export const live = import.meta.env.VITE_SUPPORT_MODE === 'live'
 const storeKey = 'techsnap:v1:' + (live?'live':'sample')
@@ -15,7 +15,12 @@ export function keep(chat:Chat) {
   const origins = {...existing?.origins}
   const last=chat.messages.length-1
   if(chat.answer_origin && chat.messages[last]?.role==='assistant') origins[last]=chat.answer_origin
-  const merged = {...chat,permit:chat.permit||existing?.permit,refs,origins}
+  const previous = existing?.escalation?.ticket_id===chat.escalation?.ticket_id ? existing : undefined
+  const escalation = chat.escalation && {...previous?.escalation,...chat.escalation,
+    conversation_id:chat.id,issue_category:chat.issue_category,
+    status:chat.status==='resolved'?'resolved':chat.escalation.status||previous?.escalation?.status||'open'}
+  const merged = {...chat,escalation,permit:chat.permit||existing?.permit,
+    ticketPermit:chat.ticketPermit||previous?.ticketPermit,refs,origins}
   localStorage.setItem(storeKey,JSON.stringify([merged,...all.filter(x=>x.id!==chat.id)]
     .sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at))))
   return merged
@@ -60,7 +65,7 @@ const ackText = new RegExp('^(?:'+ack+'(?:[, !.]+'+ack+')?[!,. ]*(?:✅|👍)?|�
 const completedText = new RegExp('^(?:'+ack+'[, !.]+(?:and )?)?'+
   /(?:(?:i(?: have|'ve)? )?(?:already )?(?:done+|did|tried|checked|finished|completed)(?: (?:it|that|this|the step))?|all done)(?:[, !.]+(?:thanks|thank you))?[!,. ]*(?:✅|👍)?$/.source,'iu')
 const yesText = /^(?:yes+|yeah+|yep+|yup+|it did)(?:[, !.]+(?:thanks|thank you))?[!,. ]*$/i
-function sample(op:string,id:string,data:any){
+function workspace(op:'tickets'|'insights'){
   const chats=read(), tickets=chats.flatMap(c=>c.escalation?[c.escalation]:[])
   if(op==='tickets') return {tickets}
   if(op==='insights'){
@@ -69,8 +74,11 @@ function sample(op:string,id:string,data:any){
     const rate=(n:number)=>Math.round(n*100/(chats.length||1))
     return {category_distribution,total_conversations:chats.length,active_tickets:tickets.filter(t=>t.status!=='resolved').length,
       ai_resolution_rate:rate(chats.filter(c=>!c.escalation&&c.status==='resolved').length),escalation_rate:rate(tickets.length),
-      knowledge_gap_count:tickets.filter(t=>t.reason==='No matching guide').length}
+      knowledge_gap_count:tickets.filter(t=>/No matching guide|knowledge base did not provide/i.test(t.reason)).length}
   }
+}
+function sample(op:string,id:string,data:any){
+  const chats=read()
   const c:Chat|undefined = op==='new'?{id:ids(),messages:[],status:'in_progress',tried_steps:[],updated_at:clock(),issue_category:'general',summary:''}:
     chats.find(x=>x.id===id||x.escalation?.ticket_id===id)
   if(!c) throw Error('This chat is no longer available.')
@@ -162,11 +170,27 @@ function sample(op:string,id:string,data:any){
   keep(c)
   return t&&['claim','answer','close'].includes(op)?{ticket:t,conversation:c}:c
 }
-export async function call(op:string,id='',data:Record<string,unknown>={},pass=''):Promise<any>{
-  if(!live)return sample(op,id,data)
-  const response=await fetch('/api/portal',{method:'POST',headers:{'Content-Type':'application/json','X-Portal-Pass':pass},
-    body:JSON.stringify({op,id,data,permit:read().find(c=>c.id===id)?.permit})})
+async function request(op:string,id:string,data:Record<string,unknown>,permit?:string){
+  const response=await fetch('/api/portal',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({op,id,data,permit})})
   const value=await response.json().catch(()=>null)
   if(!response.ok||!value)throw Error(value?.error||'Support is temporarily unavailable. Please try again.')
   return value
+}
+export async function call(op:string,id='',data:Record<string,unknown>={}):Promise<any>{
+  if(op==='tickets'||op==='insights')return workspace(op)
+  if(!live)return sample(op,id,data)
+  if(!['detail','claim','answer','close'].includes(op))
+    return request(op,id,data,read().find(c=>c.id===id)?.permit)
+
+  let chat=read().find(c=>c.escalation?.ticket_id===id)
+  if(!chat)throw Error('This ticket is not available in this browser.')
+  // Upgrade saved chats from before the passwordless demo on first use.
+  if(!chat.ticketPermit)chat=keep(await request('get',chat.id,{},chat.permit))
+  if(!chat.ticketPermit||chat.escalation?.ticket_id!==id)throw Error('Reopen your student conversation to refresh this ticket.')
+  const result=await request(op,id,data,chat.ticketPermit)
+  const current=result.conversation||chat
+  const updated=keep({...current,escalation:{...current.escalation,...result.ticket}})
+  if(result.conversation)result.conversation=updated
+  return result
 }

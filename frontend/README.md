@@ -35,16 +35,14 @@ Copy-Item .env.example .env.local
 | TECHSNAP_API_URL | Public HTTPS origin of your Render service without /docs or /health. Local testing also accepts http://127.0.0.1:8000 |
 | DEMO_ACCESS_KEY | Same value as the Render demo key |
 | AGENT_API_KEY | Same value as the Render agent key |
-| STUDENT_PASSCODE | New private passcode for student testers |
-| STAFF_PASSCODE | Different private passcode for the agent desk |
 
-Restart Vite after changes. In the browser, enter the appropriate portal passcode, never the Render keys. Use different random ASCII passcodes. The keys are passed to FastAPI by api/portal.js. Only the mode switch may have a VITE_ prefix.
+Restart Vite after changes. Student support and Agent desk open directly. Only the mode switch may have a VITE_ prefix. Keep both Render keys on the server.
 
-For Vercel, import the source folder as a Vite project. If you place it inside your backend repository, set the Vercel Root Directory to frontend. Keep the api directory alongside package.json. The build command is `npm run build` and output directory is `dist`. Set the six environment variables in the Vercel project and redeploy. A static copy of dist alone only supports the browser demo.
+For Vercel, import the source folder as a Vite project. If you place it inside your backend repository, set the Vercel Root Directory to frontend. Keep the api directory alongside package.json. The build command is `npm run build` and output directory is `dist`. Set the four environment variables in the Vercel project and redeploy. A static copy of dist alone only supports the browser demo.
 
 In live mode verify one test conversation, a follow-up, a manual handoff, a staff reply and resolution. Use synthetic data. Active handoff threads check for updates every 12 seconds while visible. Reopen a saved conversation or use Refresh to fetch its latest state. My chats and My tickets use this browser's saved history. Clearing it removes the local record and access permit. It does not delete server data.
 
-Shared passcodes are intended for a controlled hackathon demo. Chat history and signed conversation permits are stored in local storage. Lock portal clears in-memory passcodes only. Before a public rollout, add individual authentication, enforce account ownership on the backend, add rate limits and a retention policy, and replace sample guides with approved material.
+Anyone using this browser profile can switch roles and act on its saved tickets. Agent desk and Insights use this browser's history. The portal issues signed permits for individual chats and tickets and keeps the global inbox private. Use synthetic data and clear history on shared devices. Before using real student records, add individual authentication, enforce roles and account ownership on the backend, add rate limits and a retention policy, and replace sample guides with approved material.
 
 ## Checks and offline export
 

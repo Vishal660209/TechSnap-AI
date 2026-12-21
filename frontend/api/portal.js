@@ -14,7 +14,7 @@ export default async function portal(req, res) {
   }
   const env = process.env
   const base = env.TECHSNAP_API_URL?.replace(/\/$/, '')
-  if (!base || !env.DEMO_ACCESS_KEY || !env.STUDENT_PASSCODE)
+  if (!base || !env.DEMO_ACCESS_KEY)
     return send(503, {error:'Set the portal server variables before using live mode.'})
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(base))
     return send(503, {error:'Check the configured backend origin.'})
@@ -32,22 +32,21 @@ export default async function portal(req, res) {
     }
     if (typeof body === 'string') body = JSON.parse(body)
     const {op, id, data, permit} = body
-    const staff = ['tickets','detail','claim','answer','close','insights','staffLogin'].includes(op)
-    const pass = staff ? env.STAFF_PASSCODE : env.STUDENT_PASSCODE
-    if (!same(req.headers['x-portal-pass'], pass)) return send(401,{error:'Check the portal passcode.'})
-    if (staff && (!env.AGENT_API_KEY || pass === env.STUDENT_PASSCODE)) return send(503,{error:'Configure separate staff credentials.'})
-    if (op === 'login' || op === 'staffLogin') return send(200,{ok:true})
+    const staff = ['detail','claim','answer','close'].includes(op)
     const sign = value => createHmac('sha256',env.DEMO_ACCESS_KEY).update('portal:v1:'+value).digest('hex')
+    // Issue ticket access only from a verified student conversation. Never
+    // forward the shared inbox or global insights to the public demo.
+    const signTicket = ticketId => sign('ticket:'+ticketId)
     const conversations = '/support/conversations'
     const tickets = '/agents/tickets'
     let path, method = 'GET'
     if (op === 'new') {path=conversations; method='POST'}
-    else if (op === 'insights') path='/support/insights'
-    else if (op === 'tickets') path=tickets
-    else if (staff && /^TS-[0-9A-Z]{8}$/.test(id)) {
+    else if (staff && typeof id === 'string' && /^TS-[0-9A-Z]{8}$/.test(id)) {
+      if (!same(permit, signTicket(id))) return send(403,{error:'This ticket belongs to a different workspace.'})
+      if (!env.AGENT_API_KEY) return send(503,{error:'Agent access is not configured on the server.'})
       path = tickets+'/'+id+({detail:'',claim:'/assign',answer:'/reply',close:'/resolve'})[op]
       if(op !== 'detail') method='POST'
-    } else if (['get','send','resolve','escalate'].includes(op) && /^[0-9a-f-]{36}$/.test(id)) {
+    } else if (['get','send','resolve','escalate'].includes(op) && typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) {
       if(!same(permit,sign(id))) return send(403,{error:'This chat belongs to a different session.'})
       path = conversations+'/'+id+({get:'',send:'/messages',resolve:'/resolve',escalate:'/escalate'})[op]
       if(op !== 'get') method='POST'
@@ -59,6 +58,8 @@ export default async function portal(req, res) {
     if(!upstream.ok) return send(upstream.status,{error:upstream.status===409?'This case has changed. Refresh and try again.':upstream.status===422?'Check your message length.':'Support is unavailable. Check the backend settings.'})
     const result = await upstream.json()
     if(op==='new') result.permit=sign(result.id)
+    if(!staff && result.escalation?.ticket_id)
+      result.ticketPermit=signTicket(result.escalation.ticket_id)
     return send(200,result)
   } catch {return send(502,{error:'Could not reach support. Refresh before resending.'})}
 }
